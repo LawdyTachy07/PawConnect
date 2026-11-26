@@ -9,9 +9,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
-/**
- * ViewModel managing state and business logic for the Pet Adoption module.
- */
+
+ //ViewModel managing state and business logic for the Pet Adoption module
 class UserAdoptViewModel : ViewModel() {
 
     private val _adopterProfile = MutableStateFlow(
@@ -26,6 +25,9 @@ class UserAdoptViewModel : ViewModel() {
 
     private val _favoritePetIds = MutableStateFlow<Set<String>>(emptySet())
     val favoritePetIds: StateFlow<Set<String>> = _favoritePetIds.asStateFlow()
+
+    private val _readNotificationAppIds = MutableStateFlow<Set<String>>(emptySet())
+    val readNotificationAppIds: StateFlow<Set<String>> = _readNotificationAppIds.asStateFlow()
 
     private val _pets = MutableStateFlow(
         listOf(
@@ -146,6 +148,14 @@ class UserAdoptViewModel : ViewModel() {
         } else {
             _favoritePetIds.value + petId
         }
+    }
+
+    fun markNotificationsAsRead() {
+        val updatedIds = _applications.value
+            .filter { it.status == "Approved" || it.status == "Rejected" }
+            .map { it.id }
+            .toSet()
+        _readNotificationAppIds.value = _readNotificationAppIds.value + updatedIds
     }
 
     fun hasPendingApplication(petId: String): Boolean {

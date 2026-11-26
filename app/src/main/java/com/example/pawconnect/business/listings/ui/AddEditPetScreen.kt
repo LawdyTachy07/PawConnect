@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,7 +39,9 @@ import com.example.pawconnect.business.listings.data.PetLocationData.malaysiaSta
 import com.example.pawconnect.user.adopt.data.Pet
 import java.io.File
 
-//Full-screen page to Create or Edit a Pet Listing with strict validations and high-contrast styling.
+/**
+ * Full-screen page to Create or Edit a Pet Listing with rotation state persistence, strict validations and high-contrast styling.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddEditPetScreen(
@@ -54,23 +57,28 @@ fun AddEditPetScreen(
     val initialSelectedCity = parsedParts.getOrNull(0)?.takeIf { (malaysiaCitiesMap[initialSelectedState] ?: emptyList()).contains(it) }
         ?: (malaysiaCitiesMap[initialSelectedState]?.firstOrNull() ?: "Petaling Jaya")
 
-    // Form fields state
-    var name by remember { mutableStateOf(initialPet?.name ?: "") }
-    var breed by remember { mutableStateOf(initialPet?.breed ?: "") }
-    var age by remember { mutableIntStateOf(initialPet?.age ?: 1) }
-    var gender by remember { mutableStateOf(initialPet?.gender.takeIf { !it.isNullOrBlank() } ?: "Male") }
-    var idealSpace by remember { mutableStateOf(initialPet?.idealSpace.takeIf { !it.isNullOrBlank() } ?: "Apartment") }
-    var activityLevel by remember { mutableStateOf(initialPet?.activityLevel.takeIf { !it.isNullOrBlank() } ?: "Medium") }
-    var selectedState by remember { mutableStateOf(initialSelectedState) }
-    var selectedCity by remember { mutableStateOf(initialSelectedCity) }
-    var description by remember { mutableStateOf(initialPet?.description ?: "") }
-    var status by remember { mutableStateOf(initialPet?.status.takeIf { !it.isNullOrBlank() } ?: "Available") }
-    var imageUrl by remember { mutableStateOf(initialPet?.imageUrl ?: "") }
+    // Form fields state preserved across orientation changes
+    var name by rememberSaveable { mutableStateOf(initialPet?.name ?: "") }
+    var breed by rememberSaveable { mutableStateOf(initialPet?.breed ?: "") }
+    var age by rememberSaveable { mutableIntStateOf(initialPet?.age ?: 1) }
+    var gender by rememberSaveable { mutableStateOf(initialPet?.gender.takeIf { !it.isNullOrBlank() } ?: "Male") }
+    var idealSpace by rememberSaveable { mutableStateOf(initialPet?.idealSpace.takeIf { !it.isNullOrBlank() } ?: "Apartment") }
+    var activityLevel by rememberSaveable { mutableStateOf(initialPet?.activityLevel.takeIf { !it.isNullOrBlank() } ?: "Medium") }
+    var selectedState by rememberSaveable { mutableStateOf(initialSelectedState) }
+    var selectedCity by rememberSaveable { mutableStateOf(initialSelectedCity) }
+    var description by rememberSaveable { mutableStateOf(initialPet?.description ?: "") }
+    var status by rememberSaveable { mutableStateOf(initialPet?.status.takeIf { !it.isNullOrBlank() } ?: "Available") }
+    var imageUrl by rememberSaveable { mutableStateOf(initialPet?.imageUrl ?: "") }
 
     // Health tags state
-    var isVaccinated by remember { mutableStateOf(initialPet?.healthStatus?.contains("Vaccinated") ?: true) }
-    var isNeutered by remember { mutableStateOf(initialPet?.healthStatus?.contains("Neutered") ?: true) }
-    var isMicrochipped by remember { mutableStateOf(initialPet?.healthStatus?.contains("Microchipped") ?: true) }
+    var isVaccinated by rememberSaveable { mutableStateOf(initialPet?.healthStatus?.contains("Vaccinated") ?: true) }
+    var isNeutered by rememberSaveable { mutableStateOf(initialPet?.healthStatus?.contains("Neutered") ?: true) }
+    var isMicrochipped by rememberSaveable { mutableStateOf(initialPet?.healthStatus?.contains("Microchipped") ?: true) }
+
+    // Status options based on new vs edit listing
+    val statusOptions = remember(initialPet) {
+        if (initialPet == null) listOf("Available", "Pending") else listOf("Available", "Pending", "Adopted")
+    }
 
     // UI Dialog States
     var showFullScreenPhotoViewer by remember { mutableStateOf(false) }
@@ -551,7 +559,7 @@ fun AddEditPetScreen(
                 }
             }
 
-            // Status Selector
+            // Status Selector (Available/Pending for new, Available/Pending/Adopted for edit)
             Column {
                 Text(
                     text = "Listing Status",
@@ -559,7 +567,7 @@ fun AddEditPetScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Available", "Adopted").forEach { st ->
+                    statusOptions.forEach { st ->
                         FilterChip(
                             selected = status == st,
                             onClick = { status = st },

@@ -18,6 +18,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.pawconnect.UserManagement.data.UserProfile
@@ -50,7 +51,7 @@ class MainActivity : ComponentActivity() {
             PawConnectTheme(darkTheme = false) {
                 val authViewModel: AuthViewModel = viewModel()
                 val authState by authViewModel.uiState.collectAsState()
-                var registerRole by remember { mutableStateOf<String?>(null) }
+                var registerRole by rememberSaveable { mutableStateOf<String?>(null) }
 
                 val currentUser = authState.currentUser
                 if (currentUser == null) {
@@ -89,17 +90,17 @@ fun PawConnectMainShell(
     // Automatically set mode based on authenticated user's role ("business" vs "user")
     val isBusinessRole = currentUser.role == "business"
 
-    // Track currently selected bottom tab index (0 to 3)
-    var selectedTabIndex by remember { mutableIntStateOf(0) }
+    // Track currently selected bottom tab index (0 to 3) preserved across rotation
+    var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
 
     // Controls opening ProfileScreen overlay for Business / Partner accounts
-    var showPartnerProfile by remember { mutableStateOf(false) }
+    var showPartnerProfile by rememberSaveable { mutableStateOf(false) }
 
     val userProductViewModel: UserProductViewModel = viewModel()
     val orderViewModel: OrderViewModel = viewModel() // Initialized shared OrderViewModel for Module 6
 
     // True while a full-screen Add / Edit form is open: hides the top bar and bottom bar
-    var hideAppChrome by remember { mutableStateOf(false) }
+    var hideAppChrome by rememberSaveable { mutableStateOf(false) }
 
     // Compute initials from user's full name or organization name
     val initials = remember(currentUser.fullName, currentUser.organizationName) {

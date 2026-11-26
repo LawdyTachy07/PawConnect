@@ -8,7 +8,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
- //ViewModel for Business Pet Listing Management and Adoption Application Review.
+/**
+ * ViewModel for Business Pet Listing Management and Adoption Application Review.
+ */
 class BusinessListingsViewModel : ViewModel() {
 
     private val _petListings = MutableStateFlow(
@@ -142,5 +144,9 @@ class BusinessListingsViewModel : ViewModel() {
         _incomingApplications.value = _incomingApplications.value.map { app ->
             if (app.id == applicationId) app.copy(status = "Rejected") else app
         }
+    }
+
+    fun deleteApplication(applicationId: String) {
+        _incomingApplications.value = _incomingApplications.value.filter { it.id != applicationId }
     }
 }

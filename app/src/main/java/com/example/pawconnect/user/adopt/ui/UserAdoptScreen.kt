@@ -6,13 +6,16 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -20,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.pawconnect.ui.components.CollapsingHeaderLayout
 import com.example.pawconnect.user.adopt.data.AdopterProfile
@@ -27,11 +31,12 @@ import com.example.pawconnect.user.adopt.data.AdoptionApplication
 import com.example.pawconnect.user.adopt.data.Pet
 import com.example.pawconnect.user.adopt.logic.LifestyleCompatibilityMatcher
 import com.example.pawconnect.user.adopt.logic.UserAdoptViewModel
+import kotlinx.coroutines.delay
 
-
- //Modern Figma-inspired User Adoption Screen.
- //Connected to UserAdoptViewModel with Material Design 3 styling and CollapsingHeaderLayout.
-
+/**
+ * Modern Figma-inspired User Adoption Screen.
+ * Connected to UserAdoptViewModel with Material Design 3 styling and rotation state persistence.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UserAdoptScreen(
@@ -44,20 +49,47 @@ fun UserAdoptScreen(
     val searchQuery by viewModel.searchQuery.collectAsState()
     val selectedFilter by viewModel.selectedFilter.collectAsState()
     val favoritePetIds by viewModel.favoritePetIds.collectAsState()
+    val readNotificationAppIds by viewModel.readNotificationAppIds.collectAsState()
     val pets by viewModel.pets.collectAsState()
+
+    // Unread status notifications (Approved / Rejected applications not yet marked as read)
+    val unreadNotifications = remember(applications, readNotificationAppIds) {
+        applications.filter { (it.status == "Approved" || it.status == "Rejected") && !readNotificationAppIds.contains(it.id) }
+    }
 
     // Get filtered and calculated match scores for pets dynamically
     val filteredPetsWithScores = remember(pets, searchQuery, selectedFilter, favoritePetIds, adopterProfile) {
         viewModel.getFilteredAndSortedPets()
     }
 
-    // UI state
-    var selectedTabIndex by remember { mutableIntStateOf(0) }
-    var showQuizModal by remember { mutableStateOf(false) }
-    var selectedPetForDetail by remember { mutableStateOf<Pair<Pet, Int>?>(null) }
-    var petForApplication by remember { mutableStateOf<Pet?>(null) }
-    var editingApplication by remember { mutableStateOf<AdoptionApplication?>(null) }
-    var applicationToWithdraw by remember { mutableStateOf<AdoptionApplication?>(null) }
+    // UI state with rotation persistence
+    var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
+    var showQuizModal by rememberSaveable { mutableStateOf(false) }
+    var showNotificationDialog by rememberSaveable { mutableStateOf(false) }
+    var selectedPetIdForDetail by rememberSaveable { mutableStateOf<String?>(null) }
+    var petIdForApplication by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingApplicationId by rememberSaveable { mutableStateOf<String?>(null) }
+    var applicationToWithdrawId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val selectedPetForDetail = remember(selectedPetIdForDetail, pets, adopterProfile) {
+        val p = pets.find { it.id == selectedPetIdForDetail }
+        if (p != null) {
+            val score = LifestyleCompatibilityMatcher.calculateMatchScore(adopterProfile, p)
+            p to score
+        } else null
+    }
+
+    val petForApplication = remember(petIdForApplication, pets) {
+        pets.find { it.id == petIdForApplication }
+    }
+
+    val editingApplication = remember(editingApplicationId, applications) {
+        applications.find { it.id == editingApplicationId }
+    }
+
+    val applicationToWithdraw = remember(applicationToWithdrawId, applications) {
+        applications.find { it.id == applicationToWithdrawId }
+    }
 
     val filterOptions = listOf("All pets", "Dogs", "Cats", "Others", "Saved ♥", "Best Match")
 
@@ -74,24 +106,50 @@ fun UserAdoptScreen(
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.surface)
                 ) {
-                    // Top Header Section
-                    Column(
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 12.dp)
+                    // Top Header Section with Badged Notification Bell
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Find your forever friend",
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Find your forever friend",
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
                             )
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Every paw deserves a loving home.",
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Every paw deserves a loving home.",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             )
-                        )
+                        }
+
+                        IconButton(
+                            onClick = { showNotificationDialog = true }
+                        ) {
+                            BadgedBox(
+                                badge = {
+                                    if (unreadNotifications.isNotEmpty()) {
+                                        Badge {
+                                            Text("${unreadNotifications.size}")
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Notifications,
+                                    contentDescription = "Adoption Notifications",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                     }
 
                     // Two clean tabs: Adoptable Pets & My Applications
@@ -322,7 +380,7 @@ fun UserAdoptScreen(
                                                 matchScore = score,
                                                 isFavorite = favoritePetIds.contains(pet.id),
                                                 onFavoriteToggle = { viewModel.toggleFavorite(pet.id) },
-                                                onClick = { selectedPetForDetail = pet to score }
+                                                onClick = { selectedPetIdForDetail = pet.id }
                                             )
                                         }
                                     }
@@ -339,11 +397,11 @@ fun UserAdoptScreen(
                         applications = applications,
                         pets = viewModel.pets.collectAsState().value,
                         onEdit = { app ->
-                            editingApplication = app
-                            petForApplication = viewModel.pets.value.find { it.id == app.petId }
+                            editingApplicationId = app.id
+                            petIdForApplication = app.petId
                         },
                         onWithdraw = { app ->
-                            applicationToWithdraw = app
+                            applicationToWithdrawId = app.id
                         }
                     )
                 }
@@ -365,7 +423,7 @@ fun UserAdoptScreen(
 
     // Modal 2: Pet Detail Sheet
     if (selectedPetForDetail != null) {
-        val (pet, score) = selectedPetForDetail!!
+        val (pet, score) = selectedPetForDetail
         val hasPending = viewModel.hasPendingApplication(pet.id)
 
         PetDetailModalSheet(
@@ -373,35 +431,35 @@ fun UserAdoptScreen(
             matchScore = score,
             adopterProfile = adopterProfile,
             hasPendingApplication = hasPending,
-            onDismiss = { selectedPetForDetail = null },
+            onDismiss = { selectedPetIdForDetail = null },
             onInquireAdopt = {
-                petForApplication = pet
-                editingApplication = null
-                selectedPetForDetail = null
+                petIdForApplication = pet.id
+                editingApplicationId = null
+                selectedPetIdForDetail = null
             }
         )
     }
 
     // Modal 3: Adoption Application Form Dialog
     if (petForApplication != null) {
-        val pet = petForApplication!!
+        val pet = petForApplication
         val score = LifestyleCompatibilityMatcher.calculateMatchScore(adopterProfile, pet)
         AdoptionApplicationFormDialog(
             pet = pet,
             matchScore = score,
             existingApplication = editingApplication,
             onDismiss = {
-                petForApplication = null
-                editingApplication = null
+                petIdForApplication = null
+                editingApplicationId = null
             },
             onSubmit = { appName, notes ->
                 if (editingApplication != null) {
-                    viewModel.updateApplication(editingApplication!!.id, appName, notes)
+                    viewModel.updateApplication(editingApplication.id, appName, notes)
                 } else {
                     viewModel.submitApplication(pet.id, appName, notes)
                 }
-                petForApplication = null
-                editingApplication = null
+                petIdForApplication = null
+                editingApplicationId = null
                 selectedTabIndex = 1
             }
         )
@@ -409,15 +467,16 @@ fun UserAdoptScreen(
 
     // Modal 4: Withdraw Application Confirmation Dialog
     if (applicationToWithdraw != null) {
+        val app = applicationToWithdraw
         AlertDialog(
-            onDismissRequest = { applicationToWithdraw = null },
+            onDismissRequest = { applicationToWithdrawId = null },
             title = { Text("Withdraw Application?", fontWeight = FontWeight.Bold) },
             text = { Text("Are you sure you want to withdraw your adoption application for this pet? This action cannot be undone.") },
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.withdrawApplication(applicationToWithdraw!!.id)
-                        applicationToWithdraw = null
+                        viewModel.withdrawApplication(app.id)
+                        applicationToWithdrawId = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
@@ -425,17 +484,62 @@ fun UserAdoptScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { applicationToWithdraw = null }) {
+                TextButton(onClick = { applicationToWithdrawId = null }) {
                     Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Modal 5: Adoption Application Status Notifications Dialog
+    if (showNotificationDialog) {
+        val statusUpdatedApps = applications.filter { it.status == "Approved" || it.status == "Rejected" }
+        AlertDialog(
+            onDismissRequest = { showNotificationDialog = false },
+            title = { Text("Adoption Application Updates", fontWeight = FontWeight.Bold) },
+            text = {
+                if (statusUpdatedApps.isEmpty()) {
+                    Text("No application status updates at this time.", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        statusUpdatedApps.forEach { app ->
+                            val pet = pets.find { it.id == app.petId }
+                            val petName = pet?.name ?: "Rescued Pet"
+                            val (iconText, colorText) = if (app.status == "Approved") {
+                                "✓ Approved: Your adoption request for $petName has been approved!" to Color(0xFF155724)
+                            } else {
+                                "✗ Rejected: Your adoption request for $petName was declined." to Color(0xFF721C24)
+                            }
+                            Text(
+                                text = iconText,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = colorText
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.markNotificationsAsRead()
+                        showNotificationDialog = false
+                    }
+                ) {
+                    Text("Mark all as read")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNotificationDialog = false }) {
+                    Text("Close")
                 }
             }
         )
     }
 }
 
-/**
- * Clean 2-Column Pet Grid Card Component
- */
+
+ //Clean 2-Column Pet Grid Card Component
 @Composable
 private fun PetGridCard(
     pet: Pet,
@@ -533,9 +637,9 @@ private fun PetGridCard(
     }
 }
 
-/**
- * Pet Detail Modal Sheet Composable
- */
+
+ //Pet Detail Modal Sheet Composable with Vertical Scrolling for Landscape support
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PetDetailModalSheet(
@@ -554,6 +658,8 @@ private fun PetDetailModalSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 12.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -570,8 +676,6 @@ private fun PetDetailModalSheet(
                     tint = MaterialTheme.colorScheme.onSecondaryContainer
                 )
             }
-
-            Spacer(modifier = Modifier.height(14.dp))
 
             // Name, Breed & Fixed Single-Line Match Score Badge
             Row(
@@ -618,8 +722,6 @@ private fun PetDetailModalSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
             // Bio / Description
             Text(
                 text = pet.description,
@@ -627,15 +729,12 @@ private fun PetDetailModalSheet(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
-
             // Medical Checkmarks
             Text(
                 text = "Medical Status",
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Vaccinated", "Neutered", "Microchipped").forEach { medical ->
                     Surface(
@@ -663,27 +762,22 @@ private fun PetDetailModalSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
             // Detailed Lifestyle Compatibility Breakdown
             Text(
                 text = "Lifestyle Compatibility Breakdown",
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.height(8.dp))
 
             val spaceFit = LifestyleCompatibilityMatcher.calculateSpaceFit(adopterProfile, pet)
             val timeFit = LifestyleCompatibilityMatcher.calculateTimeFit(adopterProfile, pet)
             val expFit = LifestyleCompatibilityMatcher.calculateExperienceFit(adopterProfile)
 
             FitBreakdownRow(label = "Space Fit (${pet.idealSpace})", score = spaceFit)
-            Spacer(modifier = Modifier.height(6.dp))
             FitBreakdownRow(label = "Time Fit (${pet.activityLevel} Activity)", score = timeFit)
-            Spacer(modifier = Modifier.height(6.dp))
             FitBreakdownRow(label = "Experience Fit", score = expFit)
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Primary Button or Pending Application Warning
             if (hasPendingApplication) {
@@ -724,7 +818,7 @@ private fun PetDetailModalSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(20.dp))
         }
     }
 }
@@ -752,9 +846,9 @@ private fun FitBreakdownRow(label: String, score: Int) {
     }
 }
 
-/**
- * Lifestyle Quiz Dialog / BottomSheet
- */
+//Lifestyle Quiz Dialog with High-Contrast Filter Chips and Animated Calculation Loading State
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LifestyleQuizModal(
     currentProfile: AdopterProfile,
@@ -764,12 +858,52 @@ private fun LifestyleQuizModal(
     var housingType by remember { mutableStateOf(currentProfile.housingType) }
     var dailyFreeHours by remember { mutableIntStateOf(currentProfile.dailyFreeHours) }
     var hasExperience by remember { mutableStateOf(currentProfile.hasExperience) }
+    var isCalculatingMatches by remember { mutableStateOf(false) }
+
+    val highContrastChipColors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = MaterialTheme.colorScheme.primary,
+        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+    )
+
+    // Animated calculation delay (800ms) before saving
+    if (isCalculatingMatches) {
+        LaunchedEffect(Unit) {
+            delay(800L)
+            onSave(housingType, dailyFreeHours, hasExperience)
+        }
+
+        Dialog(onDismissRequest = {}) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = "Calculating lifestyle compatibility scores...",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+        return
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Lifestyle Matching Quiz", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
                 Text(
                     text = "Answer 3 quick questions to calculate live compatibility scores for all adoptable pets.",
                     style = MaterialTheme.typography.bodySmall,
@@ -778,14 +912,16 @@ private fun LifestyleQuizModal(
 
                 // Q1: Housing Type
                 Column {
-                    Text("1. What is your living space?", style = MaterialTheme.typography.labelLarge)
+                    Text("1. What is your living space?", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Apartment", "House with Yard").forEach { option ->
                             FilterChip(
                                 selected = housingType == option,
                                 onClick = { housingType = option },
-                                label = { Text(option) }
+                                label = { Text(option) },
+                                colors = highContrastChipColors,
+                                shape = RoundedCornerShape(12.dp)
                             )
                         }
                     }
@@ -793,7 +929,7 @@ private fun LifestyleQuizModal(
 
                 // Q2: Daily Free Hours
                 Column {
-                    Text("2. Daily free hours for pet care: $dailyFreeHours hrs", style = MaterialTheme.typography.labelLarge)
+                    Text("2. Daily free hours for pet care: $dailyFreeHours hrs", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                     Slider(
                         value = dailyFreeHours.toFloat(),
                         onValueChange = { dailyFreeHours = it.toInt() },
@@ -802,28 +938,31 @@ private fun LifestyleQuizModal(
                     )
                 }
 
-                // Q3: Experience
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "3. Prior pet ownership experience?",
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 12.dp)
-                    )
-                    Switch(
-                        checked = hasExperience,
-                        onCheckedChange = { hasExperience = it }
-                    )
+                // Q3: Experience (High-contrast FilterChips replacing low-contrast switch)
+                Column {
+                    Text("3. Prior pet ownership experience?", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !hasExperience,
+                            onClick = { hasExperience = false },
+                            label = { Text("First-time Owner") },
+                            colors = highContrastChipColors,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        FilterChip(
+                            selected = hasExperience,
+                            onClick = { hasExperience = true },
+                            label = { Text("Experienced") },
+                            colors = highContrastChipColors,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
                 }
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(housingType, dailyFreeHours, hasExperience) }) {
+            Button(onClick = { isCalculatingMatches = true }) {
                 Text("Update Matches Live")
             }
         },
@@ -835,9 +974,7 @@ private fun LifestyleQuizModal(
     )
 }
 
-/**
- * Adoption Application Form Dialog (Create / Update) with Strict Input Validation
- */
+//Adoption Application Form Dialog (Create / Update) with Strict Input Validation & Vertical Scroll
 @Composable
 private fun AdoptionApplicationFormDialog(
     pet: Pet,
@@ -869,7 +1006,10 @@ private fun AdoptionApplicationFormDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.primaryContainer
@@ -949,9 +1089,8 @@ private fun AdoptionApplicationFormDialog(
     )
 }
 
-/**
- * My Applications Tab View
- */
+
+ // My Applications Tab View
 @Composable
 private fun MyApplicationsTab(
     applications: List<AdoptionApplication>,
