@@ -1,9 +1,13 @@
 package com.example.pawconnect.UserManagement.data
 
-import io.ktor.client.call.body
-import io.ktor.client.request.get
+import com.example.pawconnect.data.remote.SupabaseClient
+import com.example.pawconnect.data.remote.UserSession
+import com.example.pawconnect.data.remote.dto.AccountDto
+import com.example.pawconnect.data.remote.dto.BusinessDto
+import com.example.pawconnect.data.remote.dto.UserDto
+import com.example.pawconnect.data.repository.friendlyError
+import io.github.jan.supabase.postgrest.from
 import io.ktor.client.request.header
-import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -17,7 +21,10 @@ import kotlinx.serialization.json.put
 private data class AuthResponse(
     @SerialName("access_token") val accessToken: String? = null,
     val user: AuthUser? = null,
+    // When email confirmation is ON, sign-up returns the user itself (no "user" wrapper, no token)
+    val id: String? = null,
     val msg: String? = null,
+    val message: String? = null,
     @SerialName("error_description") val errorDescription: String? = null
 )
 
@@ -27,57 +34,83 @@ private data class AuthUser(
     val email: String = ""
 )
 
+/** Everything the register screen collects. Users fill the user fields, businesses the business fields. */
+data class RegistrationDetails(
+    val email: String,
+    val password: String,
+    val role: String,                          // "user" or "business"
+    val phoneNo: String,
+    val fullName: String? = null,              // user
+    val dateOfBirth: String? = null,           // user, YYYY-MM-DD
+    val address: String? = null,               // user
+    val businessName: String? = null,          // business
+    val businessType: String? = null,          // business
+    val businessAddress: String? = null,       // business
+    val businessDescription: String? = null    // business, optional
+)
+
+/**
+ * Login, registration and profile data for Module 1.
+ * Tables used: accounts (login details), users (role User), businesses (role Business).
+ */
 class AuthRepository {
     private val client = SupabaseClient.httpClient
     private val baseUrl = SupabaseClient.SUPABASE_URL
-    private val apiKey = SupabaseClient.SUPABASE_KEY
 
     companion object {
         var currentAccessToken: String? = null
-        var currentUserId: String? = null
+        var currentUserId: String? = null      // ACCOUNT.account_id of the logged-in person
     }
 
-    suspend fun register(
-        email: String,
-        password: String,
-        fullName: String,
-        role: String,
-        phoneNumber: String?,
-        organizationName: String?
-    ): Result<UserProfile> {
+    /**
+     * Creates the Supabase Auth login. The database trigger (handle_new_auth_user) then creates the
+     * ACCOUNT row and the USER or BUSINESS row from the "data" sent here, so the key names must match.
+     */
+    suspend fun register(details: RegistrationDetails): Result<UserProfile> {
         return try {
+            val isBusiness = details.role == "business"
             val payload = buildJsonObject {
-                put("email", email)
-                put("password", password)
+                put("email", details.email)
+                put("password", details.password)
                 put("data", buildJsonObject {
-                    put("full_name", fullName)
-                    put("role", role)
-                    if (!phoneNumber.isNullOrBlank()) put("phone_number", phoneNumber)
-                    if (!organizationName.isNullOrBlank()) put("organization_name", organizationName)
+                    put("role", if (isBusiness) "Business" else "User")
+                    put("phone_no", details.phoneNo)
+                    if (isBusiness) {
+                        put("business_name", details.businessName)
+                        put("business_type", details.businessType)
+                        put("business_address", details.businessAddress)
+                        if (!details.businessDescription.isNullOrBlank()) {
+                            put("business_description", details.businessDescription)
+                        }
+                    } else {
+                        put("full_name", details.fullName)
+                        put("date_of_birth", details.dateOfBirth)
+                        put("address", details.address)
+                    }
                 })
             }
 
             val response = client.post("$baseUrl/auth/v1/signup") {
                 setBody(payload)
             }
-            val rawText = response.bodyAsText()
-            val authRes = SupabaseClient.jsonConfig.decodeFromString<AuthResponse>(rawText)
+            val authRes = SupabaseClient.jsonConfig.decodeFromString<AuthResponse>(response.bodyAsText())
+            val newAccountId = authRes.user?.id ?: authRes.id
 
-            if (!response.status.isSuccess() || authRes.user == null) {
-                return Result.failure(Exception(authRes.errorDescription ?: authRes.msg ?: "Registration failed"))
+            if (!response.status.isSuccess() || newAccountId.isNullOrBlank()) {
+                return Result.failure(Exception(friendlyAuthError(authRes, "Registration failed. Please try again.")))
+            }
+
+            // Email confirmation is ON: no token yet, the person must confirm and then log in
+            if (authRes.accessToken.isNullOrBlank()) {
+                return Result.failure(Exception("Registration succeeded! Please confirm your email, then log in."))
             }
 
             currentAccessToken = authRes.accessToken
-            currentUserId = authRes.user.id
-
-            // 如果开启了邮箱验证，accessToken 可能为空，直接返回基础资料或提示登录
-            if (authRes.accessToken.isNullOrBlank()) {
-                return Result.failure(Exception("Registration succeeded! Please check your email or log in."))
-            }
-
-            fetchProfile(authRes.user.id)
+            currentUserId = newAccountId
+            UserSession.start(authRes.accessToken, newAccountId)
+            fetchProfile(newAccountId)
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(Exception(e.message ?: "Registration failed. Please try again."))
         }
     }
 
@@ -91,94 +124,97 @@ class AuthRepository {
             val response = client.post("$baseUrl/auth/v1/token?grant_type=password") {
                 setBody(payload)
             }
-            val rawText = response.bodyAsText()
-            val authRes = SupabaseClient.jsonConfig.decodeFromString<AuthResponse>(rawText)
+            val authRes = SupabaseClient.jsonConfig.decodeFromString<AuthResponse>(response.bodyAsText())
 
             if (!response.status.isSuccess() || authRes.user == null || authRes.accessToken.isNullOrBlank()) {
-                return Result.failure(Exception(authRes.errorDescription ?: authRes.msg ?: "Invalid email or password"))
+                return Result.failure(Exception(friendlyAuthError(authRes, "Invalid email or password.")))
             }
 
             currentAccessToken = authRes.accessToken
             currentUserId = authRes.user.id
+            UserSession.start(authRes.accessToken, authRes.user.id)
 
-            val profileResult = fetchProfile(authRes.user.id)
-            val profile = profileResult.getOrNull()
-            if (profile != null && profile.isDeactivated) {
+            val profile = fetchProfile(authRes.user.id)
+            if (profile.isFailure) {
                 logout()
-                return Result.failure(Exception("This account has been deactivated."))
             }
-            profileResult
+            profile
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(Exception(e.message ?: "Login failed. Please try again."))
         }
     }
 
-    suspend fun fetchProfile(userId: String): Result<UserProfile> {
+    /** Loads ACCOUNT + USER (or BUSINESS) for one account_id. */
+    suspend fun fetchProfile(accountId: String): Result<UserProfile> {
         return try {
-            val token = currentAccessToken ?: apiKey
-            val response = client.get("$baseUrl/rest/v1/profiles?id=eq.$userId&select=*") {
-                header("Authorization", "Bearer $token")
+            val db = SupabaseClient.client
+            val account = db.from("accounts")
+                .select { filter { eq("account_id", accountId) } }
+                .decodeList<AccountDto>()
+                .firstOrNull()
+                ?: return Result.failure(Exception("Account not found. Please register again."))
+
+            val profile = if (account.role == "Business") {
+                val business = db.from("businesses")
+                    .select { filter { eq("account_id", accountId) } }
+                    .decodeList<BusinessDto>()
+                    .firstOrNull()
+                    ?: return Result.failure(Exception("Business profile not found. Please register again."))
+                UserProfile.fromBusiness(account, business)
+            } else {
+                val user = db.from("users")
+                    .select { filter { eq("account_id", accountId) } }
+                    .decodeList<UserDto>()
+                    .firstOrNull()
+                    ?: return Result.failure(Exception("User profile not found. Please register again."))
+                UserProfile.fromUser(account, user)
             }
-            if (!response.status.isSuccess()) {
-                return Result.failure(Exception("Failed to fetch profile: ${response.status}"))
-            }
-            val profiles: List<UserProfile> = response.body()
-            val profile = profiles.firstOrNull()
-                ?: return Result.failure(Exception("User profile not found."))
+            UserSession.setProfileIds(profile.userId, profile.businessId)
             Result.success(profile)
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(Exception(friendlyError(e, "Failed to load your profile.")))
         }
     }
 
+    /**
+     * Saves the profile form: phone in ACCOUNT, and the name/address (users) or
+     * business details (businesses) in USER / BUSINESS.
+     */
     suspend fun updateProfile(
-        userId: String,
-        fullName: String,
-        phoneNumber: String?,
-        address: String?,
-        organizationName: String?
+        current: UserProfile,
+        phoneNo: String,
+        fullName: String? = null,              // user
+        address: String? = null,               // user: home address | business: business address
+        businessName: String? = null,          // business
+        businessType: String? = null,          // business
+        businessDescription: String? = null    // business
     ): Result<UserProfile> {
+        if (currentAccessToken == null) return Result.failure(Exception("Not logged in. Please log in again."))
         return try {
-            val token = currentAccessToken ?: return Result.failure(Exception("Not authenticated"))
-            val payload = buildJsonObject {
-                put("full_name", fullName)
-                put("phone_number", phoneNumber)
-                put("address", address)
-                put("organization_name", organizationName)
-            }
+            val db = SupabaseClient.client
+            db.from("accounts")
+                .update({ set("phone_no", phoneNo) }) { filter { eq("account_id", current.id) } }
 
-            val response = client.patch("$baseUrl/rest/v1/profiles?id=eq.$userId") {
-                header("Authorization", "Bearer $token")
-                header("Prefer", "return=representation")
-                setBody(payload)
+            if (current.isBusiness) {
+                val businessId = current.businessId ?: return Result.failure(Exception("Business profile not found."))
+                db.from("businesses")
+                    .update({
+                        set("business_name", businessName)
+                        set("business_type", businessType)
+                        set("business_address", address)
+                        set("business_description", businessDescription?.ifBlank { null })
+                    }) { filter { eq("business_id", businessId) } }
+            } else {
+                val userId = current.userId ?: return Result.failure(Exception("User profile not found."))
+                db.from("users")
+                    .update({
+                        set("full_name", fullName)
+                        set("address", address)
+                    }) { filter { eq("user_id", userId) } }
             }
-            if (!response.status.isSuccess()) {
-                return Result.failure(Exception("Update failed: ${response.bodyAsText()}"))
-            }
-            fetchProfile(userId)
+            fetchProfile(current.id)
         } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
-    suspend fun deactivateAccount(userId: String): Result<Unit> {
-        return try {
-            val token = currentAccessToken ?: return Result.failure(Exception("Not authenticated"))
-            val payload = buildJsonObject {
-                put("is_deactivated", true)
-            }
-
-            val response = client.patch("$baseUrl/rest/v1/profiles?id=eq.$userId") {
-                header("Authorization", "Bearer $token")
-                setBody(payload)
-            }
-            if (!response.status.isSuccess()) {
-                return Result.failure(Exception("Failed to deactivate account"))
-            }
-            logout()
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(Exception(friendlyError(e, "Failed to update profile.")))
         }
     }
 
@@ -194,8 +230,23 @@ class AuthRepository {
         } finally {
             currentAccessToken = null
             currentUserId = null
+            UserSession.clear()
         }
     }
 
     fun getCurrentUserId(): String? = currentUserId
+
+    /** Supabase Auth messages turned into something the user understands. */
+    private fun friendlyAuthError(res: AuthResponse, fallback: String): String {
+        val raw = res.errorDescription ?: res.msg ?: res.message ?: return fallback
+        return when {
+            raw.contains("already registered", ignoreCase = true) -> "This email is already registered. Please log in."
+            raw.contains("Database error saving new user", ignoreCase = true) ->
+                "Some registration details are not valid. Please check them and try again."
+            raw.contains("Invalid login credentials", ignoreCase = true) -> "Invalid email or password."
+            raw.contains("Email not confirmed", ignoreCase = true) -> "Please confirm your email before logging in."
+            raw.contains("Password should be", ignoreCase = true) -> "Password must be at least 6 characters."
+            else -> raw
+        }
+    }
 }

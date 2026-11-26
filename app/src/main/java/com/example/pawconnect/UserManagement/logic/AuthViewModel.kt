@@ -3,6 +3,7 @@ package com.example.pawconnect.UserManagement.logic
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.pawconnect.UserManagement.data.AuthRepository
+import com.example.pawconnect.UserManagement.data.RegistrationDetails
 import com.example.pawconnect.UserManagement.data.UserProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,137 +28,140 @@ class AuthViewModel : ViewModel() {
         _uiState.update { it.copy(errorMessage = null, successMessage = null) }
     }
 
+    private fun showError(message: String) {
+        _uiState.update { it.copy(errorMessage = message, successMessage = null) }
+    }
+
     fun login(
         email: String,
         password: String,
         onSuccess: (UserProfile) -> Unit
     ) {
         if (email.isBlank() || password.isBlank()) {
-            _uiState.update { it.copy(errorMessage = "Please enter both email and password.") }
+            showError("Please enter both email and password.")
             return
         }
+        AccountValidator.email(email)?.let { showError(it); return }
 
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null, successMessage = null) }
-            val result = repository.login(email.trim(), password)
-            result.fold(
+            repository.login(email.trim(), password).fold(
                 onSuccess = { profile ->
-                    _uiState.update {
-                        it.copy(isLoading = false, currentUser = profile, errorMessage = null)
-                    }
+                    _uiState.update { it.copy(isLoading = false, currentUser = profile, errorMessage = null) }
                     onSuccess(profile)
                 },
                 onFailure = { e ->
-                    _uiState.update {
-                        it.copy(isLoading = false, errorMessage = e.message ?: "Login failed.")
-                    }
+                    _uiState.update { it.copy(isLoading = false, errorMessage = e.message ?: "Login failed.") }
                 }
             )
         }
     }
 
+    /**
+     * role = "user": fullName, dateOfBirth (YYYY-MM-DD) and address are required.
+     * role = "business": businessName, businessType and businessAddress are required.
+     */
     fun register(
         email: String,
         password: String,
-        fullName: String,
         role: String,
-        phoneNumber: String?,
-        organizationName: String?,
+        phoneNumber: String,
+        fullName: String = "",
+        dateOfBirth: String = "",
+        address: String = "",
+        businessName: String = "",
+        businessType: String = "",
+        businessAddress: String = "",
+        businessDescription: String = "",
         onSuccess: (UserProfile) -> Unit
     ) {
-        if (fullName.isBlank() || email.isBlank() || password.length < 6) {
-            _uiState.update {
-                it.copy(errorMessage = "Full name, valid email, and password (min 6 chars) are required.")
-            }
-            return
-        }
-        if (role == "business" && organizationName.isNullOrBlank()) {
-            _uiState.update {
-                it.copy(errorMessage = "Organization / Business name is required for partner accounts.")
-            }
+        val isBusiness = role == "business"
+        val firstError = listOfNotNull(
+            if (isBusiness) AccountValidator.businessName(businessName) else AccountValidator.fullName(fullName),
+            if (isBusiness) AccountValidator.businessType(businessType) else AccountValidator.dateOfBirth(dateOfBirth),
+            if (isBusiness) AccountValidator.address(businessAddress, "Business address")
+            else AccountValidator.address(address, "Address"),
+            if (isBusiness) AccountValidator.businessDescription(businessDescription) else null,
+            AccountValidator.email(email),
+            AccountValidator.phone(phoneNumber),
+            AccountValidator.password(password)
+        ).firstOrNull()
+        if (firstError != null) {
+            showError(firstError)
             return
         }
 
+        val details = RegistrationDetails(
+            email = email.trim(),
+            password = password,
+            role = if (isBusiness) "business" else "user",
+            phoneNo = AccountValidator.cleanPhone(phoneNumber),
+            fullName = fullName.trim().takeIf { !isBusiness },
+            dateOfBirth = dateOfBirth.trim().takeIf { !isBusiness },
+            address = address.trim().takeIf { !isBusiness },
+            businessName = businessName.trim().takeIf { isBusiness },
+            businessType = businessType.takeIf { isBusiness },
+            businessAddress = businessAddress.trim().takeIf { isBusiness },
+            businessDescription = businessDescription.trim().ifBlank { null }?.takeIf { isBusiness }
+        )
+
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null, successMessage = null) }
-            val result = repository.register(
-                email = email.trim(),
-                password = password,
-                fullName = fullName.trim(),
-                role = role,
-                phoneNumber = phoneNumber?.trim()?.ifBlank { null },
-                organizationName = organizationName?.trim()?.ifBlank { null }
-            )
-            result.fold(
+            repository.register(details).fold(
                 onSuccess = { profile ->
-                    _uiState.update {
-                        it.copy(isLoading = false, currentUser = profile, errorMessage = null)
-                    }
+                    _uiState.update { it.copy(isLoading = false, currentUser = profile, errorMessage = null) }
                     onSuccess(profile)
                 },
                 onFailure = { e ->
-                    _uiState.update {
-                        it.copy(isLoading = false, errorMessage = e.message ?: "Registration failed.")
-                    }
+                    _uiState.update { it.copy(isLoading = false, errorMessage = e.message ?: "Registration failed.") }
                 }
             )
         }
     }
 
+    /**
+     * Users: fullName, phoneNumber, address.
+     * Businesses: businessName, businessType, phoneNumber, address (business address), businessDescription.
+     */
     fun updateProfile(
-        fullName: String,
-        phoneNumber: String?,
-        address: String?,
-        organizationName: String?
+        phoneNumber: String,
+        address: String,
+        fullName: String = "",
+        businessName: String = "",
+        businessType: String = "",
+        businessDescription: String = ""
     ) {
-        val userId = _uiState.value.currentUser?.id ?: return
-        if (fullName.isBlank()) {
-            _uiState.update { it.copy(errorMessage = "Full name cannot be empty.") }
+        val current = _uiState.value.currentUser ?: return
+        val firstError = listOfNotNull(
+            if (current.isBusiness) AccountValidator.businessName(businessName) else AccountValidator.fullName(fullName),
+            if (current.isBusiness) AccountValidator.businessType(businessType) else null,
+            AccountValidator.phone(phoneNumber),
+            AccountValidator.address(address, if (current.isBusiness) "Business address" else "Address"),
+            if (current.isBusiness) AccountValidator.businessDescription(businessDescription) else null
+        ).firstOrNull()
+        if (firstError != null) {
+            showError(firstError)
             return
         }
 
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null, successMessage = null) }
-            val result = repository.updateProfile(
-                userId = userId,
+            repository.updateProfile(
+                current = current,
+                phoneNo = AccountValidator.cleanPhone(phoneNumber),
                 fullName = fullName.trim(),
-                phoneNumber = phoneNumber?.trim()?.ifBlank { null },
-                address = address?.trim()?.ifBlank { null },
-                organizationName = organizationName?.trim()?.ifBlank { null }
-            )
-            result.fold(
+                address = address.trim(),
+                businessName = businessName.trim(),
+                businessType = businessType,
+                businessDescription = businessDescription.trim()
+            ).fold(
                 onSuccess = { updated ->
                     _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            currentUser = updated,
-                            successMessage = "Profile updated successfully!"
-                        )
+                        it.copy(isLoading = false, currentUser = updated, successMessage = "Profile updated successfully!")
                     }
                 },
                 onFailure = { e ->
-                    _uiState.update {
-                        it.copy(isLoading = false, errorMessage = e.message ?: "Failed to update profile.")
-                    }
-                }
-            )
-        }
-    }
-
-    fun deactivateAccount(onDeactivated: () -> Unit) {
-        val userId = _uiState.value.currentUser?.id ?: return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            val result = repository.deactivateAccount(userId)
-            result.fold(
-                onSuccess = {
-                    _uiState.update { AuthUiState() }
-                    onDeactivated()
-                },
-                onFailure = { e ->
-                    _uiState.update {
-                        it.copy(isLoading = false, errorMessage = e.message ?: "Failed to deactivate account.")
-                    }
+                    _uiState.update { it.copy(isLoading = false, errorMessage = e.message ?: "Failed to update profile.") }
                 }
             )
         }

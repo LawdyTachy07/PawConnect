@@ -9,7 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.pawconnect.UserManagement.logic.AccountValidator
 import com.example.pawconnect.UserManagement.logic.AuthViewModel
 import com.example.pawconnect.ui.theme.PawConnectColors
 
@@ -28,11 +29,13 @@ fun ProfileScreen(
     val uiState by authViewModel.uiState.collectAsState()
     val user = uiState.currentUser
 
-    var fullName by remember(user) { mutableStateOf(user?.fullName ?: "") }
+    var fullName by remember(user) { mutableStateOf(user?.fullName ?: "") }                 // user
     var phoneNumber by remember(user) { mutableStateOf(user?.phoneNumber ?: "") }
-    var address by remember(user) { mutableStateOf(user?.address ?: "") }
-    var organizationName by remember(user) { mutableStateOf(user?.organizationName ?: "") }
-    var showDeactivateDialog by remember { mutableStateOf(false) }
+    var address by remember(user) { mutableStateOf(user?.address ?: "") }                   // home / business address
+    var organizationName by remember(user) { mutableStateOf(user?.organizationName ?: "") } // business name
+    var businessType by remember(user) { mutableStateOf(user?.businessType ?: "") }
+    var businessDescription by remember(user) { mutableStateOf(user?.businessDescription ?: "") }
+    var typeMenuExpanded by remember { mutableStateOf(false) }
 
     if (user == null) return
 
@@ -109,59 +112,68 @@ fun ProfileScreen(
                     color = PawConnectColors.TextPrimary
                 )
 
-                OutlinedTextField(
-                    value = fullName,
-                    onValueChange = { fullName = it },
-                    label = { Text("Full Name") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        unfocusedBorderColor = PawConnectColors.Border,
-                        focusedBorderColor = PawConnectColors.PrimaryBlue
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (user.role == "business") {
-                    OutlinedTextField(
-                        value = organizationName,
-                        onValueChange = { organizationName = it },
-                        label = { Text("Organization / Shop Name") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            unfocusedBorderColor = PawConnectColors.Border,
-                            focusedBorderColor = PawConnectColors.PrimaryBlue
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                if (!user.isBusiness) {
+                    ProfileField(value = fullName, onValueChange = { fullName = it }, label = "Full Name")
+                    user.dateOfBirth?.let { dob ->
+                        Text(
+                            text = "Date of birth: $dob",
+                            fontSize = 13.sp,
+                            color = PawConnectColors.TextSecondary
+                        )
+                    }
+                } else {
+                    ProfileField(value = organizationName, onValueChange = { organizationName = it }, label = "Business Name")
+                    Box {
+                        OutlinedButton(
+                            onClick = { typeMenuExpanded = true },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, PawConnectColors.Border),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                        ) {
+                            Text(
+                                text = if (businessType.isBlank()) "Business Type" else "Business Type: $businessType",
+                                color = PawConnectColors.TextPrimary,
+                                fontSize = 14.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = PawConnectColors.PrimaryBlue)
+                        }
+                        DropdownMenu(
+                            expanded = typeMenuExpanded,
+                            onDismissRequest = { typeMenuExpanded = false }
+                        ) {
+                            AccountValidator.BUSINESS_TYPES.forEach { type ->
+                                DropdownMenuItem(
+                                    text = { Text(type) },
+                                    onClick = {
+                                        businessType = type
+                                        typeMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
 
-                OutlinedTextField(
-                    value = phoneNumber,
-                    onValueChange = { phoneNumber = it },
-                    label = { Text("Phone Number") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        unfocusedBorderColor = PawConnectColors.Border,
-                        focusedBorderColor = PawConnectColors.PrimaryBlue
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                ProfileField(value = phoneNumber, onValueChange = { phoneNumber = it }, label = "Phone Number")
 
-                OutlinedTextField(
+                ProfileField(
                     value = address,
                     onValueChange = { address = it },
-                    label = { Text("Delivery / Home Address") },
-                    minLines = 2,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        unfocusedBorderColor = PawConnectColors.Border,
-                        focusedBorderColor = PawConnectColors.PrimaryBlue
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                    label = if (user.isBusiness) "Business Address" else "Home Address",
+                    singleLine = false
                 )
+
+                if (user.isBusiness) {
+                    ProfileField(
+                        value = businessDescription,
+                        onValueChange = { businessDescription = it },
+                        label = "Business Description (optional)",
+                        singleLine = false
+                    )
+                }
 
                 uiState.successMessage?.let { msg ->
                     Surface(
@@ -197,10 +209,12 @@ fun ProfileScreen(
                 Button(
                     onClick = {
                         authViewModel.updateProfile(
-                            fullName = fullName,
                             phoneNumber = phoneNumber,
                             address = address,
-                            organizationName = organizationName
+                            fullName = fullName,
+                            businessName = organizationName,
+                            businessType = businessType,
+                            businessDescription = businessDescription
                         )
                     },
                     enabled = !uiState.isLoading,
@@ -231,38 +245,28 @@ fun ProfileScreen(
             Spacer(modifier = Modifier.width(8.dp))
             Text("Log Out", fontWeight = FontWeight.Bold)
         }
-
-        TextButton(
-            onClick = { showDeactivateDialog = true },
-            colors = ButtonDefaults.textButtonColors(contentColor = PawConnectColors.Coral),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Default.DeleteForever, contentDescription = null)
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Deactivate Account", fontWeight = FontWeight.SemiBold)
-        }
     }
 
-    if (showDeactivateDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeactivateDialog = false },
-            title = { Text("Deactivate Account?") },
-            text = { Text("Your account will be disabled and you will be signed out immediately.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDeactivateDialog = false
-                        authViewModel.deactivateAccount(onLoggedOut)
-                    }
-                ) {
-                    Text("Deactivate", color = PawConnectColors.Error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeactivateDialog = false }) {
-                    Text("Cancel", color = PawConnectColors.PrimaryBlue)
-                }
-            }
-        )
-    }
+}
+
+@Composable
+private fun ProfileField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    singleLine: Boolean = true
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        singleLine = singleLine,
+        minLines = if (singleLine) 1 else 2,
+        shape = RoundedCornerShape(12.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            unfocusedBorderColor = PawConnectColors.Border,
+            focusedBorderColor = PawConnectColors.PrimaryBlue
+        ),
+        modifier = Modifier.fillMaxWidth()
+    )
 }
