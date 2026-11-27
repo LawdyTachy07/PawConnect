@@ -5,18 +5,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -40,7 +32,6 @@ import com.example.pawconnect.user.book.ui.UserBookScreen
 // Import Business Screens
 import com.example.pawconnect.business.overview.ui.BusinessOverviewScreen
 import com.example.pawconnect.business.listings.ui.BusinessListingsHubScreen
-import com.example.pawconnect.business.schedule.ui.BusinessScheduleScreen
 import com.example.pawconnect.business.orders.BusinessOrdersScreen
 
 class MainActivity : ComponentActivity() {
@@ -81,7 +72,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PawConnectMainShell(
     currentUser: UserProfile,
@@ -92,9 +82,6 @@ fun PawConnectMainShell(
 
     // Track currently selected bottom tab index (0 to 3) preserved across rotation
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
-
-    // Controls opening ProfileScreen overlay for Business / Partner accounts
-    var showPartnerProfile by rememberSaveable { mutableStateOf(false) }
 
     val userProductViewModel: UserProductViewModel = viewModel()
     val orderViewModel: OrderViewModel = viewModel() // Initialized shared OrderViewModel for Module 6
@@ -117,38 +104,6 @@ fun PawConnectMainShell(
             .ifBlank { "PC" }
     }
 
-    if (isBusinessRole && showPartnerProfile) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Text("Partner Profile") },
-                    navigationIcon = {
-                        IconButton(onClick = { showPartnerProfile = false }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back"
-                            )
-                        }
-                    }
-                )
-            }
-        ) { innerPadding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                ProfileScreen(
-                    authViewModel = authViewModel,
-                    onLoggedOut = {
-                        showPartnerProfile = false
-                    }
-                )
-            }
-        }
-        return
-    }
-
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
@@ -161,11 +116,7 @@ fun PawConnectMainShell(
                     },
                     initials = initials,
                     onProfileClick = {
-                        if (isBusinessRole) {
-                            showPartnerProfile = true
-                        } else {
-                            selectedTabIndex = 3
-                        }
+                        selectedTabIndex = 3
                     }
                 )
             }
@@ -201,7 +152,10 @@ fun PawConnectMainShell(
                         onEditorOpenChange = { isOpen -> hideAppChrome = isOpen }
                     )
                     2 -> BusinessOrdersScreen(orderViewModel = orderViewModel)
-                    3 -> BusinessScheduleScreen()
+                    3 -> ProfileScreen(
+                        authViewModel = authViewModel,
+                        onLoggedOut = { }
+                    )
                 }
             } else {
                 // USER SCREENS
