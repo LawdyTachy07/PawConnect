@@ -151,14 +151,20 @@ fun LoginScreen(
                                 selected = selectedRole == "user",
                                 label = "User",
                                 icon = Icons.Outlined.Person,
-                                onClick = { selectedRole = "user" },
+                                onClick = {
+                                    selectedRole = "user"
+                                    authViewModel.clearMessages()
+                                },
                                 modifier = Modifier.weight(1f)
                             )
                             RolePill(
                                 selected = selectedRole == "business",
                                 label = "Partner",
                                 icon = Icons.Outlined.GridView,
-                                onClick = { selectedRole = "business" },
+                                onClick = {
+                                    selectedRole = "business"
+                                    authViewModel.clearMessages()
+                                },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -273,7 +279,7 @@ fun LoginScreen(
                     Spacer(modifier = Modifier.height(18.dp))
 
                     Button(
-                        onClick = { authViewModel.login(email, password, onLoginSuccess) },
+                        onClick = { authViewModel.login(email, password, selectedRole, onLoginSuccess) },
                         enabled = !uiState.isLoading,
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = PawConnectColors.ButtonBlue),

@@ -35,6 +35,7 @@ class AuthViewModel : ViewModel() {
     fun login(
         email: String,
         password: String,
+        expectedRole: String, // "user" or "business"
         onSuccess: (UserProfile) -> Unit
     ) {
         if (email.isBlank() || password.isBlank()) {
@@ -47,8 +48,23 @@ class AuthViewModel : ViewModel() {
             _uiState.update { it.copy(isLoading = true, errorMessage = null, successMessage = null) }
             repository.login(email.trim(), password).fold(
                 onSuccess = { profile ->
-                    _uiState.update { it.copy(isLoading = false, currentUser = profile, errorMessage = null) }
-                    onSuccess(profile)
+                    if (profile.role != expectedRole) {
+                        // Role mismatch: sign out immediately and show clear error
+                        repository.logout()
+                        val actualLabel = if (profile.role == "business") "Partner" else "User"
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                currentUser = null,
+                                errorMessage = "This email is registered as a $actualLabel account. Please switch to the $actualLabel tab to sign in."
+                            )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(isLoading = false, currentUser = profile, errorMessage = null)
+                        }
+                        onSuccess(profile)
+                    }
                 },
                 onFailure = { e ->
                     _uiState.update { it.copy(isLoading = false, errorMessage = e.message ?: "Login failed.") }
@@ -58,8 +74,8 @@ class AuthViewModel : ViewModel() {
     }
 
     /**
-     * role = "user": fullName, dateOfBirth (YYYY-MM-DD) and address are required.
-     * role = "business": businessName, businessType and businessAddress are required.
+     * - role = "user": fullName, dateOfBirth (YYYY-MM-DD) and address are required.
+     * - role = "business": businessName, businessType and businessAddress are required.
      */
     fun register(
         email: String,
@@ -113,15 +129,20 @@ class AuthViewModel : ViewModel() {
                     onSuccess(profile)
                 },
                 onFailure = { e ->
-                    _uiState.update { it.copy(isLoading = false, errorMessage = e.message ?: "Registration failed.") }
+                    val friendlyMsg = if (e.message?.contains("already registered", ignoreCase = true) == true) {
+                        "This email is already registered. Each email can only be used for one role (User or Partner)."
+                    } else {
+                        e.message ?: "Registration failed."
+                    }
+                    _uiState.update { it.copy(isLoading = false, errorMessage = friendlyMsg) }
                 }
             )
         }
     }
 
     /**
-     * Users: fullName, phoneNumber, address.
-     * Businesses: businessName, businessType, phoneNumber, address (business address), businessDescription.
+     * - Users: fullName, phoneNumber, address.
+     * - Businesses: businessName, businessType, phoneNumber, address (business address), businessDescription.
      */
     fun updateProfile(
         phoneNumber: String,
