@@ -160,7 +160,7 @@ fun PawConnectMainShell(
             } else {
                 // USER SCREENS
                 when (selectedTabIndex) {
-                    0 -> UserAdoptScreen()
+                    0 -> UserAdoptScreen(currentUserName = currentUser.fullName)
                     1 -> UserShopScreen(
                         shopViewModel = userProductViewModel,
                         orderViewModel = orderViewModel,

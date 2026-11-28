@@ -9,8 +9,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
-
- //ViewModel managing state and business logic for the Pet Adoption module
+/**
+ * ViewModel managing state and business logic for the Pet Adoption module.
+ */
 class UserAdoptViewModel : ViewModel() {
 
     private val _adopterProfile = MutableStateFlow(
@@ -117,6 +118,7 @@ class UserAdoptViewModel : ViewModel() {
                 petId = "pet_1",
                 userId = "user_01",
                 applicantName = "Alex Tan",
+                contactNo = "012-3456789",
                 housingType = "Apartment",
                 dailyFreeHours = 3,
                 hasExperience = true,
@@ -171,7 +173,7 @@ class UserAdoptViewModel : ViewModel() {
         )
     }
 
-    fun submitApplication(petId: String, applicantName: String, notes: String) {
+    fun submitApplication(petId: String, applicantName: String, contactNo: String, notes: String) {
         val currentProfile = _adopterProfile.value
         val pet = _pets.value.find { it.id == petId } ?: return
         val score = LifestyleCompatibilityMatcher.calculateMatchScore(currentProfile, pet)
@@ -181,6 +183,7 @@ class UserAdoptViewModel : ViewModel() {
             petId = petId,
             userId = "user_curr",
             applicantName = applicantName,
+            contactNo = contactNo,
             housingType = currentProfile.housingType,
             dailyFreeHours = currentProfile.dailyFreeHours,
             hasExperience = currentProfile.hasExperience,
@@ -191,7 +194,7 @@ class UserAdoptViewModel : ViewModel() {
         _applications.value = listOf(newApp) + _applications.value
     }
 
-    fun updateApplication(applicationId: String, applicantName: String, notes: String) {
+    fun updateApplication(applicationId: String, applicantName: String, contactNo: String, notes: String) {
         val currentProfile = _adopterProfile.value
         _applications.value = _applications.value.map { app ->
             if (app.id == applicationId) {
@@ -199,6 +202,7 @@ class UserAdoptViewModel : ViewModel() {
                 val newScore = if (pet != null) LifestyleCompatibilityMatcher.calculateMatchScore(currentProfile, pet) else app.matchScore
                 app.copy(
                     applicantName = applicantName,
+                    contactNo = contactNo,
                     housingType = currentProfile.housingType,
                     dailyFreeHours = currentProfile.dailyFreeHours,
                     hasExperience = currentProfile.hasExperience,
