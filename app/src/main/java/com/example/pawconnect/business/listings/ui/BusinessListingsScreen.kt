@@ -95,6 +95,8 @@ fun BusinessListingsScreen(
         list.sortedByDescending { it.matchScore }
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+
     // Full screen Add / Edit Pet Listing mode
     if (showAddEditScreen) {
         AddEditPetScreen(
@@ -103,14 +105,14 @@ fun BusinessListingsScreen(
                 showAddEditScreen = false
                 editingPetId = null
             },
-            onSave = { updatedPet ->
-                if (petToEdit != null) {
-                    viewModel.updatePet(updatedPet)
-                } else {
-                    viewModel.addPet(updatedPet)
+            onSave = { updatedPet, onResult ->
+                viewModel.savePetFromUI(updatedPet, context) { result ->
+                    onResult(result)
+                    if (result.isSuccess) {
+                        showAddEditScreen = false
+                        editingPetId = null
+                    }
                 }
-                showAddEditScreen = false
-                editingPetId = null
             }
         )
         return

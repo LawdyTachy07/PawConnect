@@ -1,5 +1,11 @@
 package com.example.pawconnect.user.adopt.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -20,11 +26,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
 import com.example.pawconnect.ui.components.CollapsingHeaderLayout
 import com.example.pawconnect.user.adopt.data.AdopterProfile
 import com.example.pawconnect.user.adopt.data.AdoptionApplication
@@ -32,10 +41,11 @@ import com.example.pawconnect.user.adopt.data.Pet
 import com.example.pawconnect.user.adopt.logic.LifestyleCompatibilityMatcher
 import com.example.pawconnect.user.adopt.logic.UserAdoptViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 /**
  * Modern Figma-inspired User Adoption Screen.
- * Connected to UserAdoptViewModel with Material Design 3 styling and rotation state persistence.
+ * Connected to UserAdoptViewModel with Material Design 3 styling, silent background polling sync and rotation state persistence.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,9 +63,38 @@ fun UserAdoptScreen(
     val readNotificationAppIds by viewModel.readNotificationAppIds.collectAsState()
     val pets by viewModel.pets.collectAsState()
 
+    // Silent background polling every 5 seconds without showing loading spinners
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            delay(5000L)
+            viewModel.silentRefresh()
+        }
+    }
+
     // Unread status notifications (Approved / Rejected applications not yet marked as read)
     val unreadNotifications = remember(applications, readNotificationAppIds) {
         applications.filter { (it.status == "Approved" || it.status == "Rejected") && !readNotificationAppIds.contains(it.id) }
+    }
+
+    // Floating heads-up banner decision tracking
+    var dismissedPopupAppIds by rememberSaveable { mutableStateOf(setOf<String>()) }
+    var activeBannerApp by remember { mutableStateOf<AdoptionApplication?>(null) }
+
+    LaunchedEffect(applications) {
+        val newlyDecided = applications.firstOrNull {
+            (it.status == "Approved" || it.status == "Rejected") && !dismissedPopupAppIds.contains(it.id)
+        }
+        if (newlyDecided != null) {
+            activeBannerApp = newlyDecided
+        }
+    }
+
+    // Auto-dismiss floating banner after 4500ms
+    LaunchedEffect(activeBannerApp) {
+        if (activeBannerApp != null) {
+            delay(4500L)
+            activeBannerApp = null
+        }
     }
 
     // Get filtered and calculated match scores for pets dynamically
@@ -67,6 +106,9 @@ fun UserAdoptScreen(
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
     var showQuizModal by rememberSaveable { mutableStateOf(false) }
     var showNotificationDialog by rememberSaveable { mutableStateOf(false) }
+    var submitSuccessPetName by rememberSaveable { mutableStateOf<String?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
     var selectedPetIdForDetail by rememberSaveable { mutableStateOf<String?>(null) }
     var petIdForApplication by rememberSaveable { mutableStateOf<String?>(null) }
     var editingApplicationId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -97,314 +139,428 @@ fun UserAdoptScreen(
     Scaffold(
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
-        CollapsingHeaderLayout(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            header = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
-                ) {
-                    // Top Header Section with Badged Notification Bell
-                    Row(
+                .padding(innerPadding)
+        ) {
+            // Sleek Top-Down Floating Heads-Up Banner Notification Card
+            AnimatedVisibility(
+                visible = activeBannerApp != null,
+                enter = slideInVertically { -it } + fadeIn(),
+                exit = slideOutVertically { -it } + fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(10f)
+            ) {
+                if (activeBannerApp != null) {
+                    val app = activeBannerApp!!
+                    val pet = pets.find { it.id == app.petId }
+                    val petName = pet?.name ?: "Rescued Pet"
+                    val isApproved = app.status == "Approved"
+
+                    Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(start = 16.dp, end = 16.dp, top = 12.dp)
+                            .clickable {
+                                dismissedPopupAppIds = dismissedPopupAppIds + app.id
+                                activeBannerApp = null
+                                selectedTabIndex = 1
+                            },
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 6.dp,
+                        shadowElevation = 8.dp,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Find your forever friend",
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Every paw deserves a loving home.",
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            )
-                        }
-
-                        IconButton(
-                            onClick = { showNotificationDialog = true }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            BadgedBox(
-                                badge = {
-                                    if (unreadNotifications.isNotEmpty()) {
-                                        Badge {
-                                            Text("${unreadNotifications.size}")
-                                        }
-                                    }
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Pets,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "PawConnect",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = " • Just now",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (isApproved) "Adoption Approved! 🎉" else "Application Status Update",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Your adoption request for $petName has been ${app.status.lowercase()}.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    dismissedPopupAppIds = dismissedPopupAppIds + app.id
+                                    activeBannerApp = null
+                                },
+                                modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Notifications,
-                                    contentDescription = "Adoption Notifications",
-                                    tint = MaterialTheme.colorScheme.primary
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Dismiss",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
-                    }
-
-                    // Two clean tabs: Adoptable Pets & My Applications
-                    SecondaryTabRow(
-                        selectedTabIndex = selectedTabIndex,
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        contentColor = MaterialTheme.colorScheme.primary
-                    ) {
-                        Tab(
-                            selected = selectedTabIndex == 0,
-                            onClick = { selectedTabIndex = 0 },
-                            text = {
-                                Text(
-                                    text = "Adoptable Pets",
-                                    fontWeight = if (selectedTabIndex == 0) FontWeight.Bold else FontWeight.Medium
-                                )
-                            }
-                        )
-                        Tab(
-                            selected = selectedTabIndex == 1,
-                            onClick = { selectedTabIndex = 1 },
-                            text = {
-                                Text(
-                                    text = "My Applications (${applications.size})",
-                                    fontWeight = if (selectedTabIndex == 1) FontWeight.Bold else FontWeight.Medium
-                                )
-                            }
-                        )
                     }
                 }
             }
-        ) {
-            Box(
-                modifier = Modifier.fillMaxSize()
-            ) {
-                if (selectedTabIndex == 0) {
-                    // Tab 1: Adoptable Pets
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 24.dp)
+
+            CollapsingHeaderLayout(
+                modifier = Modifier.fillMaxSize(),
+                header = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface)
                     ) {
-                        // Search Bar & Filter Chips
-                        item {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = searchQuery,
-                                    onValueChange = { viewModel.setSearchQuery(it) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    placeholder = { Text("Search by breed or name...") },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Search,
-                                            contentDescription = "Search",
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    },
-                                    trailingIcon = {
-                                        if (searchQuery.isNotEmpty()) {
-                                            IconButton(onClick = { viewModel.setSearchQuery("") }) {
-                                                Icon(Icons.Default.Close, contentDescription = "Clear")
-                                            }
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(24.dp),
-                                    singleLine = true,
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
-                                    )
-                                )
-
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                // Filter Chips Row
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    items(filterOptions) { filter ->
-                                        FilterChip(
-                                            selected = selectedFilter == filter,
-                                            onClick = { viewModel.setSelectedFilter(filter) },
-                                            label = { Text(filter) },
-                                            leadingIcon = if (selectedFilter == filter) {
-                                                {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Check,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            } else null,
-                                            shape = RoundedCornerShape(20.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // Compatibility Banner Card
-                        item {
-                            Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                                shape = RoundedCornerShape(20.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                                )
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(18.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.Star,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.width(14.dp))
-
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Find your perfect match",
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = "Answer 3 quick questions to discover pets that fit your lifestyle.",
-                                            style = MaterialTheme.typography.bodySmall.copy(
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                                            )
-                                        )
-                                        Spacer(modifier = Modifier.height(10.dp))
-                                        Button(
-                                            onClick = { showQuizModal = true },
-                                            shape = RoundedCornerShape(12.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = MaterialTheme.colorScheme.primary
-                                            ),
-                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Tune,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = if (adopterProfile.hasCompletedQuiz) "Update quiz profile" else "Start matching",
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Section Title: Best Matches / Waiting for you
-                        item {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                        // Top Header Section with Refresh Button & Badged Notification Bell
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 20.dp, end = 12.dp, top = 20.dp, bottom = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (selectedFilter == "Best Match") "BEST MATCHES FOR YOU" else "Waiting for a Home",
-                                    style = MaterialTheme.typography.titleSmall.copy(
+                                    text = "Find your forever friend",
+                                    style = MaterialTheme.typography.headlineMedium.copy(
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 )
+                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "${filteredPetsWithScores.size} rescued pets",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = "Every paw deserves a loving home.",
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 )
+                            }
+
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { viewModel.refresh() }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = "Refresh Data",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+
+                                IconButton(onClick = { showNotificationDialog = true }) {
+                                    BadgedBox(
+                                        badge = {
+                                            if (unreadNotifications.isNotEmpty()) {
+                                                Badge {
+                                                    Text("${unreadNotifications.size}")
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Notifications,
+                                            contentDescription = "Adoption Notifications",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
                             }
                         }
 
-                        // 2-Column Pet Grid
-                        if (filteredPetsWithScores.isEmpty()) {
+                        // Two clean tabs: Adoptable Pets & My Applications
+                        SecondaryTabRow(
+                            selectedTabIndex = selectedTabIndex,
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.primary
+                        ) {
+                            Tab(
+                                selected = selectedTabIndex == 0,
+                                onClick = { selectedTabIndex = 0 },
+                                text = {
+                                    Text(
+                                        text = "Adoptable Pets",
+                                        fontWeight = if (selectedTabIndex == 0) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                }
+                            )
+                            Tab(
+                                selected = selectedTabIndex == 1,
+                                onClick = { selectedTabIndex = 1 },
+                                text = {
+                                    Text(
+                                        text = "My Applications (${applications.size})",
+                                        fontWeight = if (selectedTabIndex == 1) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    if (selectedTabIndex == 0) {
+                        // Tab 1: Adoptable Pets
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 24.dp)
+                        ) {
+                            // Search Bar & Filter Chips
                             item {
-                                Box(
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(40.dp),
-                                    contentAlignment = Alignment.Center
+                                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = searchQuery,
+                                        onValueChange = { viewModel.setSearchQuery(it) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        placeholder = { Text("Search by breed or name...") },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Search,
+                                                contentDescription = "Search",
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            if (searchQuery.isNotEmpty()) {
+                                                IconButton(onClick = { viewModel.setSearchQuery("") }) {
+                                                    Icon(Icons.Default.Close, contentDescription = "Clear")
+                                                }
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(24.dp),
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                            unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                                        )
+                                    )
+
+                                    Spacer(modifier = Modifier.height(10.dp))
+
+                                    // Filter Chips Row
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        items(filterOptions) { filter ->
+                                            FilterChip(
+                                                selected = selectedFilter == filter,
+                                                onClick = { viewModel.setSelectedFilter(filter) },
+                                                label = { Text(filter) },
+                                                leadingIcon = if (selectedFilter == filter) {
+                                                    {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Check,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                } else null,
+                                                shape = RoundedCornerShape(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Compatibility Banner Card
+                            item {
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                                    shape = RoundedCornerShape(20.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                                    )
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(18.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(48.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Star,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                            }
+                                        }
+
+                                        Spacer(modifier = Modifier.width(14.dp))
+
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Find your perfect match",
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                            )
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = "Answer 3 quick questions to discover pets that fit your lifestyle.",
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                                )
+                                            )
+                                            Spacer(modifier = Modifier.height(10.dp))
+                                            Button(
+                                                onClick = { showQuizModal = true },
+                                                shape = RoundedCornerShape(12.dp),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = MaterialTheme.colorScheme.primary
+                                                ),
+                                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Tune,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = if (adopterProfile.hasCompletedQuiz) "Update quiz profile" else "Start matching",
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Section Title: Best Matches / Waiting for you
+                            item {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "No adoptable pets found matching your criteria.",
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        text = if (selectedFilter == "Best Match") "BEST MATCHES FOR YOU" else "Waiting for a Home",
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    )
+                                    Text(
+                                        text = "${filteredPetsWithScores.size} rescued pets",
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
-                        } else {
-                            val pairs = filteredPetsWithScores.chunked(2)
-                            items(pairs) { pair ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    for ((pet, score) in pair) {
-                                        Box(modifier = Modifier.weight(1f)) {
-                                            PetGridCard(
-                                                pet = pet,
-                                                matchScore = score,
-                                                isFavorite = favoritePetIds.contains(pet.id),
-                                                onFavoriteToggle = { viewModel.toggleFavorite(pet.id) },
-                                                onClick = { selectedPetIdForDetail = pet.id }
-                                            )
-                                        }
+
+                            // 2-Column Pet Grid
+                            if (filteredPetsWithScores.isEmpty()) {
+                                item {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(40.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "No adoptable pets found matching your criteria.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
-                                    if (pair.size == 1) {
-                                        Spacer(modifier = Modifier.weight(1f))
+                                }
+                            } else {
+                                val pairs = filteredPetsWithScores.chunked(2)
+                                items(pairs) { pair ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        for ((pet, score) in pair) {
+                                            Box(modifier = Modifier.weight(1f)) {
+                                                PetGridCard(
+                                                    pet = pet,
+                                                    matchScore = score,
+                                                    isFavorite = favoritePetIds.contains(pet.id),
+                                                    onFavoriteToggle = { viewModel.toggleFavorite(pet.id) },
+                                                    onClick = { selectedPetIdForDetail = pet.id }
+                                                )
+                                            }
+                                        }
+                                        if (pair.size == 1) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
                                     }
                                 }
                             }
                         }
+                    } else {
+                        // Tab 2: My Applications
+                        MyApplicationsTab(
+                            applications = applications,
+                            pets = viewModel.pets.collectAsState().value,
+                            onRefresh = { viewModel.refresh() },
+                            onEdit = { app ->
+                                editingApplicationId = app.id
+                                petIdForApplication = app.petId
+                            },
+                            onWithdraw = { app ->
+                                applicationToWithdrawId = app.id
+                            }
+                        )
                     }
-                } else {
-                    // Tab 2: My Applications
-                    MyApplicationsTab(
-                        applications = applications,
-                        pets = viewModel.pets.collectAsState().value,
-                        onEdit = { app ->
-                            editingApplicationId = app.id
-                            petIdForApplication = app.petId
-                        },
-                        onWithdraw = { app ->
-                            applicationToWithdrawId = app.id
-                        }
-                    )
                 }
             }
         }
@@ -456,13 +612,25 @@ fun UserAdoptScreen(
             },
             onSubmit = { appName, contactNo, notes ->
                 if (editingApplication != null) {
-                    viewModel.updateApplication(editingApplication.id, appName, contactNo, notes)
+                    viewModel.updateApplication(editingApplication.id, appName, contactNo, notes) { res ->
+                        if (res.isSuccess) {
+                            petIdForApplication = null
+                            editingApplicationId = null
+                        } else {
+                            errorMessage = res.exceptionOrNull()?.message ?: "Failed to update application."
+                        }
+                    }
                 } else {
-                    viewModel.submitApplication(pet.id, appName, contactNo, notes)
+                    viewModel.submitApplication(pet.id, appName, contactNo, notes) { res ->
+                        if (res.isSuccess) {
+                            petIdForApplication = null
+                            editingApplicationId = null
+                            submitSuccessPetName = pet.name
+                        } else {
+                            errorMessage = res.exceptionOrNull()?.message ?: "Failed to submit application."
+                        }
+                    }
                 }
-                petIdForApplication = null
-                editingApplicationId = null
-                selectedTabIndex = 1
             }
         )
     }
@@ -477,8 +645,12 @@ fun UserAdoptScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.withdrawApplication(app.id)
-                        applicationToWithdrawId = null
+                        viewModel.withdrawApplication(app.id) { res ->
+                            applicationToWithdrawId = null
+                            if (res.isFailure) {
+                                errorMessage = res.exceptionOrNull()?.message ?: "Failed to withdraw application."
+                            }
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
@@ -493,7 +665,37 @@ fun UserAdoptScreen(
         )
     }
 
-    // Modal 5: Adoption Application Status Notifications Dialog
+    // Modal 5: Application Submission Confirmation Dialog (Stays on Adoptable Pets tab)
+    if (submitSuccessPetName != null) {
+        AlertDialog(
+            onDismissRequest = { submitSuccessPetName = null },
+            title = { Text("Application Submitted!", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Your adoption request for ${submitSuccessPetName!!} has been submitted to the shelter. You can track its status in My Applications.")
+            },
+            confirmButton = {
+                Button(onClick = { submitSuccessPetName = null }) {
+                    Text("OK")
+                }
+            }
+        )
+    }
+
+    // Modal 6: Error Dialog
+    if (errorMessage != null) {
+        AlertDialog(
+            onDismissRequest = { errorMessage = null },
+            title = { Text("Operation Failed", fontWeight = FontWeight.Bold) },
+            text = { Text(errorMessage!!) },
+            confirmButton = {
+                Button(onClick = { errorMessage = null }) {
+                    Text("OK")
+                }
+            }
+        )
+    }
+
+    // Modal 7: Adoption Application Status Notifications Dialog
     if (showNotificationDialog) {
         val statusUpdatedApps = applications.filter { it.status == "Approved" || it.status == "Rejected" }
         AlertDialog(
@@ -541,7 +743,7 @@ fun UserAdoptScreen(
 }
 
 /**
- * Clean 2-Column Pet Grid Card Component
+ * Clean 2-Column Pet Grid Card Component rendering Coil AsyncImage when pet.imageUrl is non-empty
  */
 @Composable
 private fun PetGridCard(
@@ -567,12 +769,21 @@ private fun PetGridCard(
                     .background(MaterialTheme.colorScheme.secondaryContainer),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.Pets,
-                    contentDescription = pet.name,
-                    modifier = Modifier.size(48.dp),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer
-                )
+                if (pet.imageUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = pet.imageUrl,
+                        contentDescription = pet.name,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Pets,
+                        contentDescription = pet.name,
+                        modifier = Modifier.size(48.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
 
                 Surface(
                     modifier = Modifier
@@ -641,7 +852,7 @@ private fun PetGridCard(
 }
 
 /**
- * Pet Detail Modal Sheet Composable with Vertical Scrolling for Landscape support
+ * Pet Detail Modal Sheet Composable rendering Coil AsyncImage when pet.imageUrl is non-empty
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -667,17 +878,26 @@ private fun PetDetailModalSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(150.dp)
+                    .height(160.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.secondaryContainer),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.Pets,
-                    contentDescription = pet.name,
-                    modifier = Modifier.size(64.dp),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer
-                )
+                if (pet.imageUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = pet.imageUrl,
+                        contentDescription = pet.name,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Pets,
+                        contentDescription = pet.name,
+                        modifier = Modifier.size(64.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
             }
 
             // Name, Breed & Fixed Single-Line Match Score Badge
@@ -942,7 +1162,7 @@ private fun LifestyleQuizModal(
                     )
                 }
 
-                // Q3: Experience (High-contrast FilterChips replacing low-contrast switch)
+                // Q3: Experience
                 Column {
                     Text("3. Prior pet ownership experience?", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                     Spacer(modifier = Modifier.height(4.dp))
@@ -1134,6 +1354,7 @@ private fun AdoptionApplicationFormDialog(
 private fun MyApplicationsTab(
     applications: List<AdoptionApplication>,
     pets: List<Pet>,
+    onRefresh: () -> Unit,
     onEdit: (AdoptionApplication) -> Unit,
     onWithdraw: (AdoptionApplication) -> Unit
 ) {
@@ -1148,194 +1369,196 @@ private fun MyApplicationsTab(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Status Filter Chips Row & Sync Refresh Button
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            LazyRow(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Filter Chips Row & Sync Refresh Button
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                items(listOf("All", "Pending", "Approved", "Rejected")) { statusFilter ->
-                    val count = when (statusFilter) {
-                        "Pending" -> applications.count { it.status == "Pending" }
-                        "Approved" -> applications.count { it.status == "Approved" }
-                        "Rejected" -> applications.count { it.status == "Rejected" }
-                        else -> applications.size
+                LazyRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(listOf("All", "Pending", "Approved", "Rejected")) { statusFilter ->
+                        val count = when (statusFilter) {
+                            "Pending" -> applications.count { it.status == "Pending" }
+                            "Approved" -> applications.count { it.status == "Approved" }
+                            "Rejected" -> applications.count { it.status == "Rejected" }
+                            else -> applications.size
+                        }
+                        FilterChip(
+                            selected = selectedStatusFilter == statusFilter,
+                            onClick = { selectedStatusFilter = statusFilter },
+                            label = { Text("$statusFilter ($count)") },
+                            shape = RoundedCornerShape(20.dp)
+                        )
                     }
-                    FilterChip(
-                        selected = selectedStatusFilter == statusFilter,
-                        onClick = { selectedStatusFilter = statusFilter },
-                        label = { Text("$statusFilter ($count)") },
-                        shape = RoundedCornerShape(20.dp)
+                }
+
+                IconButton(onClick = onRefresh) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Sync Applications",
+                        tint = MaterialTheme.colorScheme.primary
                     )
                 }
-            }
-
-            IconButton(onClick = { /* manual sync trigger */ }) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = "Sync Applications",
-                    tint = MaterialTheme.colorScheme.primary
-                )
             }
         }
 
         if (filteredApplications.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Default.Info,
-                        contentDescription = null,
-                        modifier = Modifier.size(48.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "No applications found.",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(40.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = null,
+                            modifier = Modifier.size(48.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "No applications found.",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(filteredApplications, key = { it.id }) { app ->
-                    val pet = pets.find { it.id == app.petId }
-                    val petName = pet?.name ?: "Rescued Pet"
+            items(filteredApplications, key = { it.id }) { app ->
+                val pet = pets.find { it.id == app.petId }
+                val petName = pet?.name ?: "Rescued Pet"
 
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = "Application for $petName",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Applicant: ${app.applicantName}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                // Status Badge
-                                val (badgeBg, badgeFg) = when (app.status) {
-                                    "Approved" -> Color(0xFFD4EDDA) to Color(0xFF155724)
-                                    "Rejected" -> Color(0xFFF8D7DA) to Color(0xFF721C24)
-                                    else -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-                                }
-
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = badgeBg
-                                ) {
-                                    Text(
-                                        text = app.status,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = badgeFg
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Text(
-                                text = "Match Score: ${app.matchScore}% • Housing: ${app.housingType} • Free Hours: ${app.dailyFreeHours}h",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-
-                            if (app.notes.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(4.dp))
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
                                 Text(
-                                    text = "Notes: \"${app.notes}\"",
+                                    text = "Application for $petName",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Applicant: ${app.applicantName}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
 
-                            if (app.status == "Approved") {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = Color(0xFFD4EDDA),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.CheckCircle,
-                                            contentDescription = null,
-                                            tint = Color(0xFF155724),
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "Congratulations! Your adoption application has been approved by the shelter.",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                            color = Color(0xFF155724)
-                                        )
-                                    }
-                                }
+                            // Status Badge
+                            val (badgeBg, badgeFg) = when (app.status) {
+                                "Approved" -> Color(0xFFD4EDDA) to Color(0xFF155724)
+                                "Rejected" -> Color(0xFFF8D7DA) to Color(0xFF721C24)
+                                else -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
                             }
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = badgeBg
+                            ) {
+                                Text(
+                                    text = app.status,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = badgeFg
+                                )
+                            }
+                        }
 
-                            // Actions for Pending applications
-                            if (app.status == "Pending") {
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Text(
+                            text = "Match Score: ${app.matchScore}% • Housing: ${app.housingType} • Free Hours: ${app.dailyFreeHours}h",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+
+                        if (app.notes.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Notes: \"${app.notes}\"",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (app.status == "Approved") {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFD4EDDA),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End,
+                                    modifier = Modifier.padding(10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    OutlinedButton(
-                                        onClick = { onEdit(app) },
-                                        shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.padding(end = 8.dp)
-                                    ) {
-                                        Icon(Icons.Default.Edit, contentDescription = "Edit", modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Edit Details")
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = null,
+                                        tint = Color(0xFF155724),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Congratulations! Your adoption application has been approved by the shelter.",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                        color = Color(0xFF155724)
+                                    )
+                                }
+                            }
+                        }
 
-                                    TextButton(
-                                        onClick = { onWithdraw(app) },
-                                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                                    ) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Withdraw", modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Withdraw")
-                                    }
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        // Actions for Pending applications
+                        if (app.status == "Pending") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onEdit(app) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.padding(end = 8.dp)
+                                ) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Edit", modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Edit Details")
+                                }
+
+                                TextButton(
+                                    onClick = { onWithdraw(app) },
+                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Withdraw", modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Withdraw")
                                 }
                             }
                         }

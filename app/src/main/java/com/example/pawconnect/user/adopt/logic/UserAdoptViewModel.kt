@@ -1,18 +1,33 @@
 package com.example.pawconnect.user.adopt.logic
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.pawconnect.data.remote.UserSession
+import com.example.pawconnect.data.remote.dto.AdoptionApplicationDto
+import com.example.pawconnect.data.remote.dto.PetDto
+import com.example.pawconnect.data.remote.dto.UserPreferenceDto
+import com.example.pawconnect.data.repository.AdoptionRepository
+import com.example.pawconnect.data.repository.BusinessRepository
+import com.example.pawconnect.data.repository.PetRepository
+import com.example.pawconnect.data.repository.PreferenceRepository
 import com.example.pawconnect.user.adopt.data.AdopterProfile
 import com.example.pawconnect.user.adopt.data.AdoptionApplication
 import com.example.pawconnect.user.adopt.data.Pet
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.util.UUID
+import kotlinx.coroutines.launch
 
 /**
- * ViewModel managing state and business logic for the Pet Adoption module.
+ * ViewModel managing state and business logic for the Pet Adoption module connected to live Supabase tables.
  */
-class UserAdoptViewModel : ViewModel() {
+class UserAdoptViewModel(
+    private val petRepository: PetRepository = PetRepository(),
+    private val adoptionRepository: AdoptionRepository = AdoptionRepository(),
+    private val preferenceRepository: PreferenceRepository = PreferenceRepository(),
+    private val businessRepository: BusinessRepository = BusinessRepository()
+) : ViewModel() {
 
     private val _adopterProfile = MutableStateFlow(
         AdopterProfile(
@@ -30,111 +45,128 @@ class UserAdoptViewModel : ViewModel() {
     private val _readNotificationAppIds = MutableStateFlow<Set<String>>(emptySet())
     val readNotificationAppIds: StateFlow<Set<String>> = _readNotificationAppIds.asStateFlow()
 
-    private val _pets = MutableStateFlow(
-        listOf(
-            Pet(
-                id = "pet_1",
-                businessId = "shelter_01",
-                name = "Luna",
-                breed = "Domestic Shorthair Cat",
-                age = 1,
-                gender = "Female",
-                healthStatus = "Vaccinated • Neutered • Microchipped",
-                status = "Ready to adopt",
-                imageUrl = "",
-                idealSpace = "Apartment",
-                activityLevel = "Low",
-                location = "Petaling Jaya",
-                description = "Luna is a gentle and calm rescue cat who loves sunny window spots, quiet naps, and sweet head scratches."
-            ),
-            Pet(
-                id = "pet_2",
-                businessId = "shelter_02",
-                name = "Milo",
-                breed = "Mixed Breed Dog",
-                age = 2,
-                gender = "Male",
-                healthStatus = "Vaccinated • Neutered • Microchipped",
-                status = "Ready to adopt",
-                imageUrl = "",
-                idealSpace = "Apartment",
-                activityLevel = "Medium",
-                location = "Subang Jaya",
-                description = "Milo is an affectionate and playful rescue dog who enjoys strolls in the park, cuddling, and learning tricks."
-            ),
-            Pet(
-                id = "pet_3",
-                businessId = "shelter_01",
-                name = "Coco",
-                breed = "French Bulldog Mix",
-                age = 3,
-                gender = "Female",
-                healthStatus = "Vaccinated • Neutered • Microchipped",
-                status = "Ready to adopt",
-                imageUrl = "",
-                idealSpace = "Apartment",
-                activityLevel = "Low",
-                location = "Bangsar",
-                description = "Coco is a chill Frenchie mix who gets along well with everyone. Perfect companion for cozy indoor living."
-            ),
-            Pet(
-                id = "pet_4",
-                businessId = "shelter_03",
-                name = "Bella",
-                breed = "Golden Retriever Dog",
-                age = 2,
-                gender = "Female",
-                healthStatus = "Vaccinated • Neutered • Microchipped",
-                status = "Ready to adopt",
-                imageUrl = "",
-                idealSpace = "House with Yard",
-                activityLevel = "High",
-                location = "Kuala Lumpur",
-                description = "Bella is a happy, high-energy Golden Retriever who thrives with active owners, outdoor games, and yard space."
-            ),
-            Pet(
-                id = "pet_5",
-                businessId = "shelter_02",
-                name = "Nibbles",
-                breed = "Rabbit",
-                age = 1,
-                gender = "Male",
-                healthStatus = "Vaccinated • Neutered",
-                status = "Ready to adopt",
-                imageUrl = "",
-                idealSpace = "Apartment",
-                activityLevel = "Low",
-                location = "Shah Alam",
-                description = "Nibbles is a sweet indoor bunny who loves fresh greens, gentle petting, and hopping around softly."
-            )
-        )
-    )
+    private val _pets = MutableStateFlow<List<Pet>>(emptyList())
     val pets: StateFlow<List<Pet>> = _pets.asStateFlow()
 
-    private val _applications = MutableStateFlow(
-        listOf(
-            AdoptionApplication(
-                id = "app_101",
-                petId = "pet_1",
-                userId = "user_01",
-                applicantName = "Alex Tan",
-                contactNo = "012-3456789",
-                housingType = "Apartment",
-                dailyFreeHours = 3,
-                hasExperience = true,
-                matchScore = 92,
-                notes = "I work remotely and have a warm, quiet apartment ready for Luna.",
-                status = "Pending"
-            )
-        )
-    )
+    private val _rawPetDtos = MutableStateFlow<List<PetDto>>(emptyList())
+
+    private val _applications = MutableStateFlow<List<AdoptionApplication>>(emptyList())
     val applications: StateFlow<List<AdoptionApplication>> = _applications.asStateFlow()
+
+    private val _rawApplicationDtos = MutableStateFlow<List<AdoptionApplicationDto>>(emptyList())
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
     private val _selectedFilter = MutableStateFlow("All pets")
     val selectedFilter: StateFlow<String> = _selectedFilter.asStateFlow()
+
+    private val _isLoading = MutableStateFlow(false)
+    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    init {
+        refresh()
+        loadUserPreferences()
+    }
+
+    private suspend fun resolveUserId(): String? {
+        val uid = UserSession.userId
+        if (!uid.isNullOrBlank()) {
+            return uid
+        }
+
+        val accId = UserSession.accountId
+        if (!accId.isNullOrBlank()) {
+            val userDto = businessRepository.fetchUserByAccountId(accId)
+            if (userDto?.userId != null) {
+                UserSession.setProfileIds(userDto.userId, UserSession.businessId)
+                return userDto.userId
+            }
+        }
+        return null
+    }
+
+    fun loadUserPreferences() {
+        viewModelScope.launch {
+            try {
+                resolveUserId()
+                val pref = preferenceRepository.fetchMyPreference()
+                if (pref != null) {
+                    val housing = pref.preferredAnimalType ?: "Apartment"
+                    val freeHours = pref.minAge?.toInt() ?: 1
+                    val exp = pref.preferredBreed?.contains("true") == true
+                    _adopterProfile.value = AdopterProfile(
+                        housingType = housing,
+                        dailyFreeHours = freeHours,
+                        hasExperience = exp,
+                        hasCompletedQuiz = true
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("UserAdoptVM", "loadUserPreferences error: ${e.message}", e)
+            }
+        }
+    }
+
+    fun silentRefresh() {
+        viewModelScope.launch {
+            try {
+                resolveUserId()
+
+                // Fetch Available Pets silently
+                val petDtos = petRepository.fetchAvailablePets()
+                _rawPetDtos.value = petDtos
+                val mappedPets = petDtos.map { it.toUIModel() }
+                _pets.value = mappedPets
+
+                // Fetch User's Applications silently
+                val appDtos = adoptionRepository.fetchMyApplications()
+                _rawApplicationDtos.value = appDtos
+                val mappedApps = appDtos.map { dto ->
+                    val pet = mappedPets.find { it.id == dto.petId }
+                    val score = if (pet != null) LifestyleCompatibilityMatcher.calculateMatchScore(_adopterProfile.value, pet) else 85
+                    dto.toUIModel(score)
+                }
+                _applications.value = mappedApps
+            } catch (e: Exception) {
+                Log.e("UserAdoptVM", "silentRefresh error: ${e.message}", e)
+            }
+        }
+    }
+
+    fun refresh() {
+        viewModelScope.launch {
+            _isLoading.value = true
+            _isRefreshing.value = true
+            try {
+                resolveUserId()
+
+                // Fetch Available Pets
+                val petDtos = petRepository.fetchAvailablePets()
+                _rawPetDtos.value = petDtos
+                val mappedPets = petDtos.map { it.toUIModel() }
+                _pets.value = mappedPets
+
+                // Fetch User's Applications
+                val appDtos = adoptionRepository.fetchMyApplications()
+                _rawApplicationDtos.value = appDtos
+                val mappedApps = appDtos.map { dto ->
+                    val pet = mappedPets.find { it.id == dto.petId }
+                    val score = if (pet != null) LifestyleCompatibilityMatcher.calculateMatchScore(_adopterProfile.value, pet) else 85
+                    dto.toUIModel(score)
+                }
+                _applications.value = mappedApps
+            } catch (e: Exception) {
+                Log.e("UserAdoptVM", "refresh error: ${e.message}", e)
+            } finally {
+                _isLoading.value = false
+                _isRefreshing.value = false
+            }
+        }
+    }
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
@@ -171,50 +203,134 @@ class UserAdoptViewModel : ViewModel() {
             hasExperience = hasExperience,
             hasCompletedQuiz = true
         )
-    }
 
-    fun submitApplication(petId: String, applicantName: String, contactNo: String, notes: String) {
-        val currentProfile = _adopterProfile.value
-        val pet = _pets.value.find { it.id == petId } ?: return
-        val score = LifestyleCompatibilityMatcher.calculateMatchScore(currentProfile, pet)
-
-        val newApp = AdoptionApplication(
-            id = "app_${UUID.randomUUID().toString().take(6)}",
-            petId = petId,
-            userId = "user_curr",
-            applicantName = applicantName,
-            contactNo = contactNo,
-            housingType = currentProfile.housingType,
-            dailyFreeHours = currentProfile.dailyFreeHours,
-            hasExperience = currentProfile.hasExperience,
-            matchScore = score,
-            notes = notes,
-            status = "Pending"
-        )
-        _applications.value = listOf(newApp) + _applications.value
-    }
-
-    fun updateApplication(applicationId: String, applicantName: String, contactNo: String, notes: String) {
-        val currentProfile = _adopterProfile.value
-        _applications.value = _applications.value.map { app ->
-            if (app.id == applicationId) {
-                val pet = _pets.value.find { it.id == app.petId }
-                val newScore = if (pet != null) LifestyleCompatibilityMatcher.calculateMatchScore(currentProfile, pet) else app.matchScore
-                app.copy(
-                    applicantName = applicantName,
-                    contactNo = contactNo,
-                    housingType = currentProfile.housingType,
-                    dailyFreeHours = currentProfile.dailyFreeHours,
-                    hasExperience = currentProfile.hasExperience,
-                    matchScore = newScore,
-                    notes = notes
+        viewModelScope.launch {
+            try {
+                val uid = resolveUserId() ?: return@launch
+                val dto = UserPreferenceDto(
+                    userId = uid,
+                    preferredAnimalType = housingType,
+                    minAge = dailyFreeHours.toDouble(),
+                    preferredBreed = "hasExperience:$hasExperience"
                 )
-            } else app
+                preferenceRepository.savePreference(dto)
+            } catch (e: Exception) {
+                Log.e("UserAdoptVM", "savePreference error: ${e.message}", e)
+            }
         }
     }
 
-    fun withdrawApplication(applicationId: String) {
-        _applications.value = _applications.value.filter { it.id != applicationId }
+    fun submitApplication(
+        petId: String,
+        applicantName: String,
+        contactNo: String,
+        notes: String,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+        viewModelScope.launch {
+            _isLoading.value = true
+            try {
+                val uid = resolveUserId()
+                if (uid.isNullOrBlank()) {
+                    val err = "No user profile found for account (id=${UserSession.accountId}). Please log in as a user."
+                    onResult(Result.failure(Exception(err)))
+                    return@launch
+                }
+
+                val currentProfile = _adopterProfile.value
+                val dbHousing = when (currentProfile.housingType) {
+                    "Apartment" -> "Apartment"
+                    "Condo", "Condominium" -> "Condominium"
+                    "House with Yard", "Landed House" -> "Landed House"
+                    else -> "Others"
+                }
+
+                val dto = AdoptionApplicationDto(
+                    userId = uid,
+                    petId = petId,
+                    applicantName = applicantName,
+                    contactNo = contactNo,
+                    housingType = dbHousing,
+                    adoptionReason = notes
+                )
+
+                val result = adoptionRepository.submitApplication(dto)
+                if (result.isSuccess) {
+                    refresh()
+                    onResult(Result.success(Unit))
+                } else {
+                    val errMsg = result.exceptionOrNull()?.message ?: "Failed to submit adoption application."
+                    onResult(Result.failure(Exception(errMsg)))
+                }
+            } catch (e: Exception) {
+                Log.e("UserAdoptVM", "submitApplication error: ${e.message}", e)
+                val exMsg = e.message ?: "An unexpected error occurred while submitting application."
+                onResult(Result.failure(Exception(exMsg)))
+            } finally {
+                _isLoading.value = false
+            }
+        }
+    }
+
+    fun updateApplication(
+        applicationId: String,
+        applicantName: String,
+        contactNo: String,
+        notes: String,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+        viewModelScope.launch {
+            _isLoading.value = true
+            try {
+                val existingDto = _rawApplicationDtos.value.find { it.applicationId == applicationId }
+                if (existingDto == null) {
+                    onResult(Result.failure(Exception("Application not found.")))
+                    return@launch
+                }
+
+                val updatedDto = existingDto.copy(
+                    applicantName = applicantName,
+                    contactNo = contactNo,
+                    adoptionReason = notes
+                )
+                val result = adoptionRepository.updateApplication(updatedDto)
+                if (result.isSuccess) {
+                    refresh()
+                    onResult(Result.success(Unit))
+                } else {
+                    val errMsg = result.exceptionOrNull()?.message ?: "Failed to update application."
+                    onResult(Result.failure(Exception(errMsg)))
+                }
+            } catch (e: Exception) {
+                Log.e("UserAdoptVM", "updateApplication error: ${e.message}", e)
+                val exMsg = e.message ?: "An unexpected error occurred while updating application."
+                onResult(Result.failure(Exception(exMsg)))
+            } finally {
+                _isLoading.value = false
+            }
+        }
+    }
+
+    fun withdrawApplication(applicationId: String, onResult: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            _isLoading.value = true
+            try {
+                val result = adoptionRepository.withdrawApplication(applicationId)
+                if (result.isSuccess) {
+                    refresh()
+                    onResult(Result.success(Unit))
+                } else {
+                    val errMsg = result.exceptionOrNull()?.message ?: "Failed to withdraw application."
+                    onResult(Result.failure(Exception(errMsg)))
+                }
+            } catch (e: Exception) {
+                Log.e("UserAdoptVM", "withdrawApplication error: ${e.message}", e)
+                val exMsg = e.message ?: "An unexpected error occurred while withdrawing application."
+                onResult(Result.failure(Exception(exMsg)))
+            } finally {
+                _isLoading.value = false
+            }
+        }
     }
 
     fun getFilteredAndSortedPets(): List<Pair<Pet, Int>> {
@@ -255,5 +371,43 @@ class UserAdoptViewModel : ViewModel() {
         } else {
             filtered
         }
+    }
+
+    private fun PetDto.toUIModel(): Pet {
+        return Pet(
+            id = petId ?: "",
+            businessId = businessId,
+            name = petName,
+            breed = breed ?: animalType,
+            age = age.toInt(),
+            gender = gender,
+            healthStatus = "$healthStatus • $vaccinationStatus",
+            status = adoptionStatus ?: "Available",
+            imageUrl = imageUrl ?: "",
+            idealSpace = when (size) {
+                "Small" -> "Apartment"
+                "Large" -> "House with Yard"
+                else -> "Apartment"
+            },
+            activityLevel = "Medium",
+            location = "Malaysia",
+            description = description ?: ""
+        )
+    }
+
+    private fun AdoptionApplicationDto.toUIModel(matchScore: Int = 85): AdoptionApplication {
+        return AdoptionApplication(
+            id = applicationId ?: "",
+            petId = petId,
+            userId = userId,
+            applicantName = applicantName,
+            contactNo = contactNo,
+            housingType = housingType,
+            dailyFreeHours = 3,
+            hasExperience = true,
+            matchScore = matchScore,
+            notes = adoptionReason,
+            status = applicationStatus ?: "Pending"
+        )
     }
 }

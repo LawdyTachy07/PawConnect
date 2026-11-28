@@ -2,6 +2,7 @@ package com.example.pawconnect.data.remote
 
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.postgrest.Postgrest
+import io.github.jan.supabase.storage.Storage
 import io.github.jan.supabase.serializer.KotlinXSerializer
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
@@ -37,6 +38,7 @@ object SupabaseClient {
             // Send the logged-in person's token, so the database security rules (RLS) know who is asking
             accessToken = { UserSession.accessToken ?: SUPABASE_KEY }
             install(Postgrest) // Postgrest is the engine that handles table queries
+            install(Storage)
         }
     }
 

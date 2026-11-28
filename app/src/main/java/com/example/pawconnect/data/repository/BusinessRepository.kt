@@ -39,6 +39,18 @@ class BusinessRepository {
         }
     }
 
+    suspend fun fetchBusinessByAccountId(accountId: String): BusinessDto? = withContext(Dispatchers.IO) {
+        try {
+            client.from("businesses")
+                .select { filter { eq("account_id", accountId) } }
+                .decodeList<BusinessDto>()
+                .firstOrNull()
+        } catch (e: Exception) {
+            Log.e("BusinessRepository", "fetchBusinessByAccountId error for $accountId: ${e.message}", e)
+            null
+        }
+    }
+
     // A user's name and details (only works while logged in)
     suspend fun fetchUserById(userId: String): UserDto? = withContext(Dispatchers.IO) {
         try {
@@ -47,6 +59,18 @@ class BusinessRepository {
                 .decodeSingle<UserDto>()
         } catch (e: Exception) {
             Log.e("BusinessRepository", "fetchUserById error for $userId: ${e.message}", e)
+            null
+        }
+    }
+
+    suspend fun fetchUserByAccountId(accountId: String): UserDto? = withContext(Dispatchers.IO) {
+        try {
+            client.from("users")
+                .select { filter { eq("account_id", accountId) } }
+                .decodeList<UserDto>()
+                .firstOrNull()
+        } catch (e: Exception) {
+            Log.e("BusinessRepository", "fetchUserByAccountId error for $accountId: ${e.message}", e)
             null
         }
     }
