@@ -112,4 +112,33 @@ class AdoptionRepository {
             Result.failure(Exception(friendlyError(e, "Failed to update application.")))
         }
     }
+
+    suspend fun updateApplication(application: AdoptionApplicationDto): Result<AdoptionApplicationDto> =
+        withContext(Dispatchers.IO) {
+            try {
+                val id = application.applicationId ?: throw IllegalStateException("Application ID is missing.")
+                val saved = client.from("adoption_applications")
+                    .update(application) {
+                        select()
+                        filter { eq("application_id", id) }
+                    }
+                    .decodeSingle<AdoptionApplicationDto>()
+                Result.success(saved)
+            } catch (e: Exception) {
+                Log.e("AdoptionRepository", "updateApplication error: ${e.message}", e)
+                Result.failure(Exception(friendlyError(e, "Failed to update application.")))
+            }
+        }
+
+    suspend fun withdrawApplication(applicationId: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            try {
+                client.from("adoption_applications")
+                    .delete { filter { eq("application_id", applicationId) } }
+                Result.success(Unit)
+            } catch (e: Exception) {
+                Log.e("AdoptionRepository", "withdrawApplication error: ${e.message}", e)
+                Result.failure(Exception(friendlyError(e, "Failed to withdraw application.")))
+            }
+        }
 }

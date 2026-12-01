@@ -47,7 +47,7 @@ import java.io.File
 fun AddEditPetScreen(
     initialPet: Pet? = null,
     onDismiss: () -> Unit,
-    onSave: (Pet) -> Unit
+    onSave: (Pet, (Result<Unit>) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
 
@@ -80,7 +80,9 @@ fun AddEditPetScreen(
         if (initialPet == null) listOf("Available", "Pending") else listOf("Available", "Pending", "Adopted")
     }
 
-    // UI Dialog States
+    // UI Dialog States & Saving Feedback
+    var isSaving by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
     var showFullScreenPhotoViewer by remember { mutableStateOf(false) }
     var showNoPhotoWarningDialog by remember { mutableStateOf(false) }
 
@@ -137,6 +139,9 @@ fun AddEditPetScreen(
     }
 
     fun executeSave() {
+        isSaving = true
+        errorMessage = null
+
         val healthTags = mutableListOf<String>()
         if (isVaccinated) healthTags.add("Vaccinated")
         if (isNeutered) healthTags.add("Neutered")
@@ -159,7 +164,15 @@ fun AddEditPetScreen(
             location = locationString,
             description = description.trim()
         )
-        onSave(updatedPet)
+
+        onSave(updatedPet) { result ->
+            isSaving = false
+            if (result.isSuccess) {
+                onDismiss()
+            } else {
+                errorMessage = result.exceptionOrNull()?.message ?: "Failed to save pet listing to database."
+            }
+        }
     }
 
     // High-Contrast Filter Chip Styling
@@ -179,7 +192,7 @@ fun AddEditPetScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onDismiss) {
+                    IconButton(onClick = onDismiss, enabled = !isSaving) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back"
@@ -232,6 +245,7 @@ fun AddEditPetScreen(
                     // Small top-right circular delete button
                     IconButton(
                         onClick = { imageUrl = "" },
+                        enabled = !isSaving,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(8.dp)
@@ -270,6 +284,7 @@ fun AddEditPetScreen(
             ) {
                 OutlinedButton(
                     onClick = { launchCamera() },
+                    enabled = !isSaving,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp)
                 ) {
@@ -284,6 +299,7 @@ fun AddEditPetScreen(
 
                 OutlinedButton(
                     onClick = { galleryLauncher.launch("image/*") },
+                    enabled = !isSaving,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp)
                 ) {
@@ -307,6 +323,7 @@ fun AddEditPetScreen(
                     label = { Text("Pet Name *") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
+                    enabled = !isSaving,
                     isError = nameErrorText != null && name.isNotBlank(),
                     shape = RoundedCornerShape(12.dp),
                     trailingIcon = {
@@ -328,8 +345,8 @@ fun AddEditPetScreen(
             // Breed / Species Field with ExposedDropdownMenuBox presets & custom input
             Column {
                 ExposedDropdownMenuBox(
-                    expanded = breedDropdownExpanded,
-                    onExpandedChange = { breedDropdownExpanded = !breedDropdownExpanded }
+                    expanded = breedDropdownExpanded && !isSaving,
+                    onExpandedChange = { if (!isSaving) breedDropdownExpanded = !breedDropdownExpanded }
                 ) {
                     OutlinedTextField(
                         value = breed,
@@ -341,6 +358,7 @@ fun AddEditPetScreen(
                             .fillMaxWidth()
                             .menuAnchor(),
                         singleLine = true,
+                        enabled = !isSaving,
                         isError = breedErrorText != null && breed.isNotBlank(),
                         shape = RoundedCornerShape(12.dp),
                         trailingIcon = {
@@ -380,7 +398,8 @@ fun AddEditPetScreen(
                     value = age.toFloat(),
                     onValueChange = { age = it.toInt() },
                     valueRange = 0f..30f,
-                    steps = 29
+                    steps = 29,
+                    enabled = !isSaving
                 )
             }
 
@@ -396,6 +415,7 @@ fun AddEditPetScreen(
                         FilterChip(
                             selected = gender == g,
                             onClick = { gender = g },
+                            enabled = !isSaving,
                             label = { Text(g) },
                             colors = highContrastChipColors,
                             shape = RoundedCornerShape(12.dp)
@@ -418,6 +438,7 @@ fun AddEditPetScreen(
                     FilterChip(
                         selected = isVaccinated,
                         onClick = { isVaccinated = !isVaccinated },
+                        enabled = !isSaving,
                         label = { Text("Vaccinated") },
                         colors = highContrastChipColors,
                         shape = RoundedCornerShape(12.dp)
@@ -425,6 +446,7 @@ fun AddEditPetScreen(
                     FilterChip(
                         selected = isNeutered,
                         onClick = { isNeutered = !isNeutered },
+                        enabled = !isSaving,
                         label = { Text("Neutered") },
                         colors = highContrastChipColors,
                         shape = RoundedCornerShape(12.dp)
@@ -432,6 +454,7 @@ fun AddEditPetScreen(
                     FilterChip(
                         selected = isMicrochipped,
                         onClick = { isMicrochipped = !isMicrochipped },
+                        enabled = !isSaving,
                         label = { Text("Microchipped") },
                         colors = highContrastChipColors,
                         shape = RoundedCornerShape(12.dp)
@@ -451,6 +474,7 @@ fun AddEditPetScreen(
                         FilterChip(
                             selected = idealSpace == space,
                             onClick = { idealSpace = space },
+                            enabled = !isSaving,
                             label = { Text(space) },
                             colors = highContrastChipColors,
                             shape = RoundedCornerShape(12.dp)
@@ -470,6 +494,7 @@ fun AddEditPetScreen(
                         FilterChip(
                             selected = activityLevel == act,
                             onClick = { activityLevel = act },
+                            enabled = !isSaving,
                             label = { Text(act) },
                             colors = highContrastChipColors,
                             shape = RoundedCornerShape(12.dp)
@@ -487,13 +512,14 @@ fun AddEditPetScreen(
 
                 // State Dropdown
                 ExposedDropdownMenuBox(
-                    expanded = stateDropdownExpanded,
-                    onExpandedChange = { stateDropdownExpanded = !stateDropdownExpanded }
+                    expanded = stateDropdownExpanded && !isSaving,
+                    onExpandedChange = { if (!isSaving) stateDropdownExpanded = !stateDropdownExpanded }
                 ) {
                     OutlinedTextField(
                         value = selectedState,
                         onValueChange = {},
                         readOnly = true,
+                        enabled = !isSaving,
                         label = { Text("State / Territory *") },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -525,13 +551,14 @@ fun AddEditPetScreen(
                 // City Dropdown
                 val cityOptions = malaysiaCitiesMap[selectedState] ?: emptyList()
                 ExposedDropdownMenuBox(
-                    expanded = cityDropdownExpanded,
-                    onExpandedChange = { cityDropdownExpanded = !cityDropdownExpanded }
+                    expanded = cityDropdownExpanded && !isSaving,
+                    onExpandedChange = { if (!isSaving) cityDropdownExpanded = !cityDropdownExpanded }
                 ) {
                     OutlinedTextField(
                         value = selectedCity,
                         onValueChange = {},
                         readOnly = true,
+                        enabled = !isSaving,
                         label = { Text("City / Area *") },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -571,6 +598,7 @@ fun AddEditPetScreen(
                         FilterChip(
                             selected = status == st,
                             onClick = { status = st },
+                            enabled = !isSaving,
                             label = { Text(st) },
                             colors = highContrastChipColors,
                             shape = RoundedCornerShape(12.dp)
@@ -590,6 +618,7 @@ fun AddEditPetScreen(
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 3,
                     maxLines = 6,
+                    enabled = !isSaving,
                     shape = RoundedCornerShape(12.dp),
                     supportingText = {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -616,21 +645,35 @@ fun AddEditPetScreen(
                         }
                     }
                 },
-                enabled = isFormValid,
+                enabled = isFormValid && !isSaving,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
-                Text(
-                    text = if (initialPet != null) "Save Changes" else "Save Pet Listing",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                )
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Saving Pet Listing...",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                    )
+                } else {
+                    Text(
+                        text = if (initialPet != null) "Save Changes" else "Save Pet Listing",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
             }
 
             OutlinedButton(
                 onClick = onDismiss,
+                enabled = !isSaving,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp),
@@ -700,6 +743,20 @@ fun AddEditPetScreen(
                     }
                 ) {
                     Text("Save Anyway")
+                }
+            }
+        )
+    }
+
+    // Error Alert Dialog to display exact Supabase / Storage / RLS / Network failure exception message
+    if (errorMessage != null) {
+        AlertDialog(
+            onDismissRequest = { errorMessage = null },
+            title = { Text("Failed to Save Pet Listing", fontWeight = FontWeight.Bold) },
+            text = { Text(errorMessage!!) },
+            confirmButton = {
+                Button(onClick = { errorMessage = null }) {
+                    Text("OK")
                 }
             }
         )

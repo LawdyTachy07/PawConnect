@@ -15,13 +15,17 @@ class PreferenceRepository {
     // The logged-in user's preference, or null if not saved yet
     suspend fun fetchMyPreference(): UserPreferenceDto? = withContext(Dispatchers.IO) {
         val uid = UserSession.userId ?: return@withContext null
+        fetchPreferenceByUserId(uid)
+    }
+
+    suspend fun fetchPreferenceByUserId(userId: String): UserPreferenceDto? = withContext(Dispatchers.IO) {
         try {
             client.from("user_preferences")
-                .select { filter { eq("user_id", uid) } }
+                .select { filter { eq("user_id", userId) } }
                 .decodeList<UserPreferenceDto>()
                 .firstOrNull()
         } catch (e: Exception) {
-            Log.e("PreferenceRepository", "fetchMyPreference error: ${e.message}", e)
+            Log.e("PreferenceRepository", "fetchPreferenceByUserId error for $userId: ${e.message}", e)
             null
         }
     }

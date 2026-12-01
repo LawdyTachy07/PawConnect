@@ -40,6 +40,13 @@ fun UserShopScreen(
     val cart by shopViewModel.cart.collectAsState()
     val products by shopViewModel.products.collectAsState()
 
+    // Automatically load latest products whenever the shop screen becomes visible
+    LaunchedEffect(currentScreen) {
+        if (currentScreen == "shop") {
+            shopViewModel.loadRemoteProducts()
+        }
+    }
+
     Scaffold(
         bottomBar = {
             if (showAppChrome && currentScreen == "shop") {

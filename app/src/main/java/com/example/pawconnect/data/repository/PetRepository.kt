@@ -6,6 +6,7 @@ import com.example.pawconnect.data.remote.UserSession
 import com.example.pawconnect.data.remote.dto.PetDto
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.storage.storage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -107,6 +108,21 @@ class PetRepository {
         } catch (e: Exception) {
             Log.e("PetRepository", "deletePet error: ${e.message}", e)
             Result.failure(Exception(friendlyError(e, "Failed to delete pet.")))
+        }
+    }
+
+    suspend fun uploadPetImage(imageBytes: ByteArray): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val fileName = "pet_${System.currentTimeMillis()}.jpg"
+            val bucket = client.storage.from("pet_images")
+            bucket.upload(fileName, imageBytes) {
+                upsert = true
+            }
+            val publicUrl = bucket.publicUrl(fileName)
+            Result.success(publicUrl)
+        } catch (e: Exception) {
+            Log.e("PetRepository", "uploadPetImage error: ${e.message}", e)
+            Result.failure(Exception(friendlyError(e, "Failed to upload pet image.")))
         }
     }
 }

@@ -37,6 +37,7 @@ data class AdoptionApplication(
     val petId: String = "",
     val userId: String = "",
     val applicantName: String = "",
+    val contactNo: String = "",
     val housingType: String = "",
     val dailyFreeHours: Int = 0,
     val hasExperience: Boolean = false,
