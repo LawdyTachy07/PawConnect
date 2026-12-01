@@ -15,6 +15,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.Cake
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LocationOn
@@ -38,7 +39,13 @@ import com.example.pawconnect.UserManagement.data.UserProfile
 import com.example.pawconnect.UserManagement.logic.AccountValidator
 import com.example.pawconnect.UserManagement.logic.AuthViewModel
 import com.example.pawconnect.ui.theme.PawConnectColors
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RegisterScreen(
     authViewModel: AuthViewModel,
@@ -52,6 +59,7 @@ fun RegisterScreen(
     var fullName by remember { mutableStateOf("") }
     var organizationName by remember { mutableStateOf("") }
     var dateOfBirth by remember { mutableStateOf("") }
+    var showDatePicker by remember { mutableStateOf(false) }
 
     var addressLine1 by remember { mutableStateOf("") }
     var city by remember { mutableStateOf("") }
@@ -68,6 +76,98 @@ fun RegisterScreen(
     var confirmPassword by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
+
+    // Pre-calculate valid UTC boundaries matching AccountValidator (120 years ago to 18 years ago)
+    val dateBounds = remember {
+        val localToday = Calendar.getInstance()
+        val year = localToday.get(Calendar.YEAR)
+        val month = localToday.get(Calendar.MONTH)
+        val day = localToday.get(Calendar.DAY_OF_MONTH)
+
+        val minUtc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(year - 120, month, day)
+        }
+        val maxAdultUtc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(year - 18, month, day)
+        }
+        Triple(minUtc.timeInMillis, maxAdultUtc.timeInMillis, (year - 120)..(year - 18))
+    }
+
+    if (showDatePicker) {
+        val (minMillis, maxMillis, allowedYears) = dateBounds
+        val initialSelectedMillis = remember(dateOfBirth) {
+            if (dateOfBirth.isNotBlank()) {
+                try {
+                    SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                        timeZone = TimeZone.getTimeZone("UTC")
+                        isLenient = false
+                    }.parse(dateOfBirth)?.time
+                } catch (_: Exception) {
+                    null
+                }
+            } else {
+                null
+            }
+        }
+
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = initialSelectedMillis,
+            initialDisplayedMonthMillis = initialSelectedMillis ?: maxMillis,
+            yearRange = allowedYears,
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                    return utcTimeMillis in minMillis..maxMillis
+                }
+
+                override fun isSelectableYear(year: Int): Boolean {
+                    return year in allowedYears
+                }
+            }
+        )
+
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                                timeZone = TimeZone.getTimeZone("UTC")
+                            }
+                            dateOfBirth = formatter.format(Date(millis))
+                            localError = null
+                        }
+                        showDatePicker = false
+                    }
+                ) {
+                    Text(
+                        text = "Confirm",
+                        color = PawConnectColors.PrimaryBlue,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text(text = "Cancel", color = PawConnectColors.TextSecondary)
+                }
+            },
+            colors = DatePickerDefaults.colors(containerColor = PawConnectColors.White)
+        ) {
+            DatePicker(
+                state = datePickerState,
+                colors = DatePickerDefaults.colors(
+                    containerColor = PawConnectColors.White,
+                    selectedDayContainerColor = PawConnectColors.PrimaryBlue,
+                    selectedDayContentColor = PawConnectColors.White,
+                    todayDateBorderColor = PawConnectColors.PrimaryBlue,
+                    todayContentColor = PawConnectColors.PrimaryBlue
+                )
+            )
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -193,13 +293,36 @@ fun RegisterScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
                         RegLabel("Date of birth")
-                        RegTextField(
-                            value = dateOfBirth,
-                            onValueChange = { dateOfBirth = it; localError = null },
-                            placeholder = "YYYY-MM-DD (1906 to Today, 18+)",
-                            leading = { Icon(Icons.Outlined.Cake, contentDescription = null, tint = PawConnectColors.PrimaryBlue) },
-                            keyboardType = KeyboardType.Number
-                        )
+                        OutlinedButton(
+                            onClick = {
+                                localError = null
+                                showDatePicker = true
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, PawConnectColors.Border),
+                            contentPadding = PaddingValues(horizontal = 14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Cake,
+                                contentDescription = null,
+                                tint = PawConnectColors.PrimaryBlue
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = dateOfBirth.ifBlank { "Select date of birth" },
+                                color = if (dateOfBirth.isBlank()) PawConnectColors.TextSecondary else PawConnectColors.TextPrimary,
+                                fontSize = 14.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.Outlined.CalendarMonth,
+                                contentDescription = "Pick date",
+                                tint = PawConnectColors.PrimaryBlue
+                            )
+                        }
                     } else {
                         RegLabel("Business name")
                         RegTextField(
