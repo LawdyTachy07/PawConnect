@@ -1,12 +1,16 @@
 package com.example.pawconnect.UserManagement.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -19,10 +23,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -31,9 +39,12 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.pawconnect.UserManagement.data.UserProfile
+import com.example.pawconnect.UserManagement.logic.AccountValidator
 import com.example.pawconnect.UserManagement.logic.AuthViewModel
 import com.example.pawconnect.ui.theme.PawConnectColors
+import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LoginScreen(
     authViewModel: AuthViewModel,
@@ -41,12 +52,29 @@ fun LoginScreen(
     onLoginSuccess: (UserProfile) -> Unit
 ) {
     val uiState by authViewModel.uiState.collectAsState()
+    val focusManager = LocalFocusManager.current
+    val coroutineScope = rememberCoroutineScope()
+    val passwordBringIntoViewRequester = remember { BringIntoViewRequester() }
+
     var selectedRole by remember { mutableStateOf("user") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var rememberMe by remember { mutableStateOf(false) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
+    var emailError by remember { mutableStateOf<String?>(null) }
+    var passwordError by remember { mutableStateOf<String?>(null) }
+
+    fun attemptLogin() {
+        val eErr = AccountValidator.email(email)
+        val pErr = if (password.isBlank()) "Password is required." else AccountValidator.password(password)
+        emailError = eErr
+        passwordError = pErr
+        if (eErr == null && pErr == null) {
+            focusManager.clearFocus()
+            authViewModel.login(email, password, selectedRole, onLoginSuccess)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -58,11 +86,10 @@ fun LoginScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
         ) {
-            // Top Navy Brand Header matching PawConnectTopAppBar
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 22.dp)
+                    .padding(horizontal = 24.dp, vertical = 18.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(
@@ -93,7 +120,7 @@ fun LoginScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = "Your trusted pet adoption, shop & care hub",
                     color = PawConnectColors.SoftBlue,
@@ -101,7 +128,6 @@ fun LoginScreen(
                 )
             }
 
-            // Main White Card
             Surface(
                 modifier = Modifier.fillMaxSize(),
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -111,8 +137,9 @@ fun LoginScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 24.dp, vertical = 24.dp)
+                        .imePadding()
                         .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 24.dp, vertical = 22.dp)
                 ) {
                     Text(
                         text = "WELCOME BACK",
@@ -135,9 +162,8 @@ fun LoginScreen(
                         fontSize = 13.sp
                     )
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
-                    // User / Partner Segmented Switcher
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
@@ -170,7 +196,7 @@ fun LoginScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     Text("Email address", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PawConnectColors.TextPrimary)
                     Spacer(modifier = Modifier.height(6.dp))
@@ -178,6 +204,7 @@ fun LoginScreen(
                         value = email,
                         onValueChange = {
                             email = it
+                            emailError = null
                             authViewModel.clearMessages()
                             infoMessage = null
                         },
@@ -185,55 +212,93 @@ fun LoginScreen(
                         leadingIcon = {
                             Text("@", color = PawConnectColors.PrimaryBlue, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         },
+                        isError = emailError != null,
+                        supportingText = emailError?.let { err ->
+                            { Text(text = err, color = PawConnectColors.Error, fontSize = 11.sp) }
+                        },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             unfocusedBorderColor = PawConnectColors.Border,
                             focusedBorderColor = PawConnectColors.PrimaryBlue
                         ),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            imeAction = ImeAction.Next
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                    Text("Password", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PawConnectColors.TextPrimary)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = {
-                            password = it
-                            authViewModel.clearMessages()
-                            infoMessage = null
-                        },
-                        placeholder = { Text("Minimum 6 characters", fontSize = 13.sp, color = PawConnectColors.TextSecondary) },
-                        leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .background(PawConnectColors.PrimaryBlue, CircleShape)
-                            )
-                        },
-                        trailingIcon = {
-                            TextButton(onClick = { passwordVisible = !passwordVisible }) {
-                                Text(
-                                    text = if (passwordVisible) "Hide" else "Show",
-                                    color = PawConnectColors.PrimaryBlue,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bringIntoViewRequester(passwordBringIntoViewRequester)
+                    ) {
+                        Text("Password", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PawConnectColors.TextPrimary)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = {
+                                password = it
+                                passwordError = null
+                                authViewModel.clearMessages()
+                                infoMessage = null
+                                coroutineScope.launch {
+                                    passwordBringIntoViewRequester.bringIntoView()
+                                }
+                            },
+                            placeholder = { Text("Minimum 6 characters", fontSize = 13.sp, color = PawConnectColors.TextSecondary) },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .background(PawConnectColors.PrimaryBlue, CircleShape)
                                 )
-                            }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            unfocusedBorderColor = PawConnectColors.Border,
-                            focusedBorderColor = PawConnectColors.PrimaryBlue
-                        ),
-                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                            },
+                            trailingIcon = {
+                                TextButton(onClick = { passwordVisible = !passwordVisible }) {
+                                    Text(
+                                        text = if (passwordVisible) "Hide" else "Show",
+                                        color = PawConnectColors.PrimaryBlue,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            },
+                            isError = passwordError != null,
+                            supportingText = passwordError?.let { err ->
+                                { Text(text = err, color = PawConnectColors.Error, fontSize = 11.sp) }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                unfocusedBorderColor = PawConnectColors.Border,
+                                focusedBorderColor = PawConnectColors.PrimaryBlue
+                            ),
+                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = { attemptLogin() }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusEvent { state ->
+                                    if (state.isFocused) {
+                                        coroutineScope.launch {
+                                            passwordBringIntoViewRequester.bringIntoView()
+                                        }
+                                    }
+                                }
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(8.dp))
 
@@ -279,7 +344,7 @@ fun LoginScreen(
                     Spacer(modifier = Modifier.height(18.dp))
 
                     Button(
-                        onClick = { authViewModel.login(email, password, selectedRole, onLoginSuccess) },
+                        onClick = { attemptLogin() },
                         enabled = !uiState.isLoading,
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = PawConnectColors.ButtonBlue),
@@ -362,6 +427,8 @@ fun LoginScreen(
                             Text("Create Partner account", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(16.dp))
                 }
             }
         }

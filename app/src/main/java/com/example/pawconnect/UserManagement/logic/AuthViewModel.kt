@@ -35,21 +35,21 @@ class AuthViewModel : ViewModel() {
     fun login(
         email: String,
         password: String,
-        expectedRole: String, // "user" or "business"
+        expectedRole: String,
         onSuccess: (UserProfile) -> Unit
     ) {
-        if (email.isBlank() || password.isBlank()) {
-            showError("Please enter both email and password.")
+        AccountValidator.email(email)?.let { showError(it); return }
+        if (password.isBlank()) {
+            showError("Password is required.")
             return
         }
-        AccountValidator.email(email)?.let { showError(it); return }
+        AccountValidator.password(password)?.let { showError(it); return }
 
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null, successMessage = null) }
             repository.login(email.trim(), password).fold(
                 onSuccess = { profile ->
                     if (profile.role != expectedRole) {
-                        // Role mismatch: sign out immediately and show clear error
                         repository.logout()
                         val actualLabel = if (profile.role == "business") "Partner" else "User"
                         _uiState.update {
@@ -73,10 +73,6 @@ class AuthViewModel : ViewModel() {
         }
     }
 
-    /**
-     * - role = "user": fullName, dateOfBirth (YYYY-MM-DD) and address are required.
-     * - role = "business": businessName, businessType and businessAddress are required.
-     */
     fun register(
         email: String,
         password: String,
@@ -140,10 +136,6 @@ class AuthViewModel : ViewModel() {
         }
     }
 
-    /**
-     * - Users: fullName, phoneNumber, address.
-     * - Businesses: businessName, businessType, phoneNumber, address (business address), businessDescription.
-     */
     fun updateProfile(
         phoneNumber: String,
         address: String,

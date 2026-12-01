@@ -18,8 +18,8 @@ import androidx.compose.material.icons.outlined.Cake
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -50,11 +50,16 @@ fun RegisterScreen(
     val isPartner = initialRole == "business"
 
     var fullName by remember { mutableStateOf("") }
-    var organizationName by remember { mutableStateOf("") }   // business name
-    var dateOfBirth by remember { mutableStateOf("") }        // user, YYYY-MM-DD
-    var address by remember { mutableStateOf("") }            // user home address
+    var organizationName by remember { mutableStateOf("") }
+    var dateOfBirth by remember { mutableStateOf("") }
+
+    var addressLine1 by remember { mutableStateOf("") }
+    var city by remember { mutableStateOf("") }
+    var state by remember { mutableStateOf("") }
+    var postCode by remember { mutableStateOf("") }
+    var country by remember { mutableStateOf("Malaysia") }
+
     var businessType by remember { mutableStateOf("") }
-    var businessAddress by remember { mutableStateOf("") }
     var businessDescription by remember { mutableStateOf("") }
     var typeMenuExpanded by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
@@ -74,11 +79,10 @@ fun RegisterScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
         ) {
-            // Top Navy Brand Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                    .padding(horizontal = 24.dp, vertical = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
@@ -109,7 +113,6 @@ fun RegisterScreen(
                 )
             }
 
-            // Main White Card
             Surface(
                 modifier = Modifier.fillMaxSize(),
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -119,8 +122,9 @@ fun RegisterScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 24.dp, vertical = 22.dp)
+                        .imePadding()
                         .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 24.dp, vertical = 22.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -192,18 +196,9 @@ fun RegisterScreen(
                         RegTextField(
                             value = dateOfBirth,
                             onValueChange = { dateOfBirth = it; localError = null },
-                            placeholder = "YYYY-MM-DD, e.g. 2001-05-21",
-                            leading = { Icon(Icons.Outlined.Cake, contentDescription = null, tint = PawConnectColors.PrimaryBlue) }
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        RegLabel("Home address")
-                        RegTextField(
-                            value = address,
-                            onValueChange = { address = it; localError = null },
-                            placeholder = "e.g. 12 Jalan Bunga, 53300 Kuala Lumpur",
-                            leading = { Icon(Icons.Outlined.Home, contentDescription = null, tint = PawConnectColors.PrimaryBlue) },
-                            singleLine = false
+                            placeholder = "YYYY-MM-DD (1906 to Today, 18+)",
+                            leading = { Icon(Icons.Outlined.Cake, contentDescription = null, tint = PawConnectColors.PrimaryBlue) },
+                            keyboardType = KeyboardType.Number
                         )
                     } else {
                         RegLabel("Business name")
@@ -253,16 +248,6 @@ fun RegisterScreen(
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
-                        RegLabel("Business address")
-                        RegTextField(
-                            value = businessAddress,
-                            onValueChange = { businessAddress = it; localError = null },
-                            placeholder = "e.g. 5 Jalan Ampang, 50450 Kuala Lumpur",
-                            leading = { Icon(Icons.Outlined.LocationOn, contentDescription = null, tint = PawConnectColors.PrimaryBlue) },
-                            singleLine = false
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
                         RegLabel("Business description (optional)")
                         RegTextField(
                             value = businessDescription,
@@ -271,6 +256,68 @@ fun RegisterScreen(
                             leading = { Icon(Icons.Outlined.Description, contentDescription = null, tint = PawConnectColors.PrimaryBlue) },
                             singleLine = false
                         )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    RegLabel(if (isPartner) "Business address" else "Home address")
+                    RegTextField(
+                        value = addressLine1,
+                        onValueChange = { addressLine1 = it; localError = null },
+                        placeholder = "Address line 1 (e.g. No. 12, Jalan Bunga)",
+                        leading = {
+                            Icon(
+                                imageVector = if (isPartner) Icons.Outlined.LocationOn else Icons.Outlined.Home,
+                                contentDescription = null,
+                                tint = PawConnectColors.PrimaryBlue
+                            )
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(0.42f)) {
+                            RegLabel("Post code")
+                            RegTextField(
+                                value = postCode,
+                                onValueChange = { postCode = it; localError = null },
+                                placeholder = "e.g. 53300",
+                                keyboardType = KeyboardType.Number
+                            )
+                        }
+                        Column(modifier = Modifier.weight(0.58f)) {
+                            RegLabel("City")
+                            RegTextField(
+                                value = city,
+                                onValueChange = { city = it; localError = null },
+                                placeholder = "e.g. Kuala Lumpur"
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            RegLabel("State")
+                            RegTextField(
+                                value = state,
+                                onValueChange = { state = it; localError = null },
+                                placeholder = "e.g. Selangor"
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            RegLabel("Country")
+                            RegTextField(
+                                value = country,
+                                onValueChange = { country = it; localError = null },
+                                placeholder = "e.g. Malaysia"
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -379,9 +426,25 @@ fun RegisterScreen(
 
                     Button(
                         onClick = {
-                            if (password != confirmPassword) {
+                            val addrError = AccountValidator.structuredAddress(
+                                line1 = addressLine1,
+                                city = city,
+                                state = state,
+                                postCode = postCode,
+                                country = country
+                            )
+                            if (addrError != null) {
+                                localError = addrError
+                            } else if (password != confirmPassword) {
                                 localError = "Passwords do not match."
                             } else {
+                                val combinedAddress = AccountValidator.formatFullAddress(
+                                    line1 = addressLine1,
+                                    city = city,
+                                    state = state,
+                                    postCode = postCode,
+                                    country = country
+                                )
                                 authViewModel.register(
                                     email = email,
                                     password = password,
@@ -389,10 +452,10 @@ fun RegisterScreen(
                                     phoneNumber = phoneNumber,
                                     fullName = fullName,
                                     dateOfBirth = dateOfBirth,
-                                    address = address,
+                                    address = if (!isPartner) combinedAddress else "",
                                     businessName = organizationName,
                                     businessType = businessType,
-                                    businessAddress = businessAddress,
+                                    businessAddress = if (isPartner) combinedAddress else "",
                                     businessDescription = businessDescription,
                                     onSuccess = onRegisterSuccess
                                 )
@@ -466,8 +529,9 @@ private fun RegTextField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
-    leading: @Composable () -> Unit,
-    singleLine: Boolean = true
+    leading: (@Composable () -> Unit)? = null,
+    singleLine: Boolean = true,
+    keyboardType: KeyboardType = KeyboardType.Text
 ) {
     OutlinedTextField(
         value = value,
@@ -481,6 +545,7 @@ private fun RegTextField(
             unfocusedBorderColor = PawConnectColors.Border,
             focusedBorderColor = PawConnectColors.PrimaryBlue
         ),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         modifier = Modifier.fillMaxWidth()
     )
 }
