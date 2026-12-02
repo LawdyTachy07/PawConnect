@@ -13,7 +13,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.pawconnect.ShopNotificationHelper
 import com.example.pawconnect.user.order.data.OrderStatus
 import com.example.pawconnect.user.order.data.UserOrder
 import com.example.pawconnect.user.order.data.UserOrdersUiState
@@ -28,10 +30,18 @@ fun UserOrdersRoute(
     viewModel: UserOrdersViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
 
     // Always show the latest status (the business may have shipped the order)
     LaunchedEffect(Unit) {
         viewModel.onEvent(UserOrdersUiEvent.OnRefresh)
+    }
+
+    // Phone notification: "Order Status Update" when the business shipped / completed an order
+    LaunchedEffect(uiState.orders, uiState.isLoading) {
+        if (!uiState.isLoading) {
+            ShopNotificationHelper.checkCustomerOrderUpdates(context, uiState.orders)
+        }
     }
 
     UserOrdersScreen(

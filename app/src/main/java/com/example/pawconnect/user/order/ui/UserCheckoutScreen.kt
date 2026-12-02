@@ -18,7 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.pawconnect.ShopNotificationHelper
 import com.example.pawconnect.user.order.data.CheckoutUiState
 import com.example.pawconnect.user.order.data.OrderItem
 import com.example.pawconnect.user.order.logic.CheckoutViewModel
@@ -34,6 +36,7 @@ fun CheckoutRoute(
     viewModel: CheckoutViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
 
     // Start a fresh checkout with the items in the cart
     LaunchedEffect(Unit) {
@@ -43,6 +46,8 @@ fun CheckoutRoute(
     // Order saved in Supabase -> go to My Orders
     LaunchedEffect(uiState.isOrderPlaced) {
         if (uiState.isOrderPlaced) {
+            // Phone notification: "Order Placed"
+            ShopNotificationHelper.showOrderPlaced(context, uiState.placedOrderId.orEmpty(), uiState.subtotal)
             viewModel.onEvent(CheckoutUiEvent.OnOrderPlacedHandled)
             onOrderPlaced(uiState.placedOrderId.orEmpty())
         }

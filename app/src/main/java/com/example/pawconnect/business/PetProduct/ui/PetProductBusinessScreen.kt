@@ -23,7 +23,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.pawconnect.business.PetProduct.data.BusinessProduct
 import com.example.pawconnect.business.PetProduct.data.PetProductUiState
-import com.example.pawconnect.business.PetProduct.logic.LowStockNotificationHelper
+import com.example.pawconnect.ShopNotificationHelper
+import com.example.pawconnect.business.order.logic.BusinessOrdersViewModel
+import com.example.pawconnect.business.order.ui.BusinessOrdersUiEvent
 import com.example.pawconnect.business.PetProduct.logic.PetProductBusinessViewModel
 import com.example.pawconnect.business.PetProduct.logic.ProductValidator
 
@@ -33,21 +35,33 @@ import com.example.pawconnect.business.PetProduct.logic.ProductValidator
 @Composable
 fun PetProductBusinessRoute(
     viewModel: PetProductBusinessViewModel = viewModel(),
+    ordersViewModel: BusinessOrdersViewModel = viewModel(),
     onViewOrderClick: () -> Unit = {},
     // Tells the parent when Add / Edit opens or closes (so it can go full screen)
     onEditorOpenChange: (Boolean) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val ordersState by ordersViewModel.uiState.collectAsState()
     val context = LocalContext.current
 
-    // Load the latest products from Supabase every time this page opens
+    // Load the latest products and orders from Supabase every time this page opens
     LaunchedEffect(Unit) {
         viewModel.onEvent(PetProductUiEvent.OnRefresh)
+        ordersViewModel.onEvent(BusinessOrdersUiEvent.OnRefresh)
     }
 
     // Unique Feature 3: phone notification when a product reaches its minimum stock level
-    LaunchedEffect(uiState.lowStockProducts) {
-        LowStockNotificationHelper.notifyLowStock(context, uiState.lowStockProducts)
+    LaunchedEffect(uiState.lowStockProducts, uiState.isLoading) {
+        if (!uiState.isLoading) {
+            ShopNotificationHelper.notifyLowStock(context, uiState.lowStockProducts)
+        }
+    }
+
+    // Module 6: phone notification for new orders and cancelled orders
+    LaunchedEffect(ordersState.orders, ordersState.isLoading) {
+        if (!ordersState.isLoading) {
+            ShopNotificationHelper.checkBusinessOrderUpdates(context, ordersState.orders)
+        }
     }
 
     PetProductBusinessScreen(

@@ -14,7 +14,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.pawconnect.ShopNotificationHelper
 import com.example.pawconnect.business.order.data.BusinessOrdersUiState
 import com.example.pawconnect.business.order.logic.BusinessOrdersViewModel
 import com.example.pawconnect.user.order.data.OrderStatus
@@ -30,10 +32,18 @@ fun BusinessOrdersRoute(
     viewModel: BusinessOrdersViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
 
     // Load new orders from Supabase every time the Orders tab opens
     LaunchedEffect(Unit) {
         viewModel.onEvent(BusinessOrdersUiEvent.OnRefresh)
+    }
+
+    // Phone notification: "New Order Received" / "Order Cancelled"
+    LaunchedEffect(uiState.orders, uiState.isLoading) {
+        if (!uiState.isLoading) {
+            ShopNotificationHelper.checkBusinessOrderUpdates(context, uiState.orders)
+        }
     }
 
     BusinessOrdersScreen(

@@ -18,7 +18,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.pawconnect.ShopNotificationHelper
+import com.example.pawconnect.user.order.logic.UserOrdersViewModel
+import com.example.pawconnect.user.order.ui.UserOrdersUiEvent
 import com.example.pawconnect.ui.components.PawConnectBottomBar
 import com.example.pawconnect.ui.components.PawConnectTopAppBar
 import com.example.pawconnect.user.order.ui.CheckoutRoute
@@ -36,17 +40,29 @@ private enum class ShopPage { SHOP, CART, CHECKOUT, ORDERS }
 @Composable
 fun UserShopRoute(
     shopViewModel: UserProductViewModel = viewModel(),
+    ordersViewModel: UserOrdersViewModel = viewModel(),
     onProfileClick: () -> Unit = {},
     onBottomItemSelected: (Int) -> Unit = {},
     showAppChrome: Boolean = true
 ) {
     val uiState by shopViewModel.uiState.collectAsState()
+    val ordersState by ordersViewModel.uiState.collectAsState()
+    val context = LocalContext.current
     var currentPage by rememberSaveable { mutableStateOf(ShopPage.SHOP) }
 
-    // Load the latest products (and stock) from Supabase whenever the shop page is shown
+    // Load the latest products (and stock) from Supabase whenever the shop page is shown,
+    // and check the customer's orders for status changes
     LaunchedEffect(currentPage) {
         if (currentPage == ShopPage.SHOP) {
             shopViewModel.onEvent(UserShopUiEvent.OnRefresh)
+            ordersViewModel.onEvent(UserOrdersUiEvent.OnRefresh)
+        }
+    }
+
+    // Phone notification: "Order Status Update" (e.g. the business shipped the order)
+    LaunchedEffect(ordersState.orders, ordersState.isLoading) {
+        if (!ordersState.isLoading) {
+            ShopNotificationHelper.checkCustomerOrderUpdates(context, ordersState.orders)
         }
     }
 
@@ -90,7 +106,8 @@ fun UserShopRoute(
             )
 
             ShopPage.ORDERS -> UserOrdersRoute(
-                onBackClick = { currentPage = ShopPage.SHOP }
+                onBackClick = { currentPage = ShopPage.SHOP },
+                viewModel = ordersViewModel
             )
 
             ShopPage.SHOP -> UserShopScreen(
