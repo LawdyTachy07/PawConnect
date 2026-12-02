@@ -2,122 +2,95 @@ package com.example.pawconnect.user.product.logic
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.pawconnect.data.remote.dto.ProductDto
+import com.example.pawconnect.data.mapper.toUserPetProduct
+import com.example.pawconnect.data.remote.UserSession
 import com.example.pawconnect.data.repository.ProductRepository
-import com.example.pawconnect.user.product.data.UserPetProduct
+import com.example.pawconnect.user.product.data.UserShopUiState
+import com.example.pawconnect.user.product.ui.UserShopUiEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class UserProductViewModel : ViewModel() {
+class UserProductViewModel(
+    private val productRepository: ProductRepository = ProductRepository()
+) : ViewModel() {
 
-    private val productRepository = ProductRepository()
+    private val _uiState = MutableStateFlow(UserShopUiState(isLoading = true))
+    val uiState: StateFlow<UserShopUiState> = _uiState.asStateFlow()
 
-    private val _isLoading = MutableStateFlow(false)
-    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
-
-    private val _products = MutableStateFlow(
-        listOf(
-            UserPetProduct(
-                id = "food-1",
-                name = "Daily Balance",
-                category = "Food",
-                description = "Adult dog food · 2 kg",
-                price = 48.00,
-                badge = "Popular"
-            ),
-            UserPetProduct(
-                id = "toy-1",
-                name = "Play Ball Duo",
-                category = "Toys",
-                description = "Rubber toys · Set of 2",
-                price = 18.00
-            ),
-            UserPetProduct(
-                id = "food-2",
-                name = "Feline Feast",
-                category = "Food",
-                description = "Adult cat food · 1.5 kg",
-                price = 42.00
-            ),
-            UserPetProduct(
-                id = "toy-2",
-                name = "Twist & Tug",
-                category = "Toys",
-                description = "Cotton rope · 30 cm",
-                price = 15.00
-            ),
-            UserPetProduct(
-                id = "care-1",
-                name = "Gentle Paw Shampoo",
-                category = "Care",
-                description = "Sensitive skin · 250 ml",
-                price = 22.50
-            ),
-            UserPetProduct(
-                id = "care-2",
-                name = "Daily Fish Oil",
-                category = "Care",
-                description = "Omega 3 supplement · 100 ml",
-                price = 36.00
-            )
-        )
-    )
-    val products: StateFlow<List<UserPetProduct>> = _products.asStateFlow()
-
-    private val _cart = MutableStateFlow<Map<String, Int>>(emptyMap())
-    val cart: StateFlow<Map<String, Int>> = _cart.asStateFlow()
+    // The cart belongs to one customer - it is emptied if someone else logs in
+    private var cartOwnerId: String? = UserSession.userId
 
     init {
-        loadRemoteProducts()
+        loadProducts()
     }
 
-    fun loadRemoteProducts(search: String? = null, category: String? = null) {
-        viewModelScope.launch {
-            _isLoading.value = true
-            try {
-                val remoteDtos = productRepository.fetchProducts(search, category)
-                if (remoteDtos.isNotEmpty()) {
-                    _products.value = remoteDtos.map { it.toUserPetProduct() }
-                }
-            } catch (_: Exception) {
-            } finally {
-                _isLoading.value = false
+    // THE SWITCHBOARD
+    fun onEvent(event: UserShopUiEvent) {
+        when (event) {
+            is UserShopUiEvent.OnRefresh -> loadProducts()
+            is UserShopUiEvent.OnSearchTextChange -> _uiState.update { it.copy(searchText = event.text) }
+            is UserShopUiEvent.OnCategorySelected -> _uiState.update { it.copy(selectedCategory = event.category) }
+            is UserShopUiEvent.OnAddToCart -> addToCart(event.productId)
+            is UserShopUiEvent.OnRemoveFromCart -> removeFromCart(event.productId)
+            is UserShopUiEvent.OnClearCart -> _uiState.update { it.copy(cart = emptyMap()) }
+            is UserShopUiEvent.OnDismissError -> _uiState.update { it.copy(errorMessage = null) }
+            is UserShopUiEvent.OnCartClicked,
+            is UserShopUiEvent.OnProfileClicked -> {
+                // Navigation is handled by UserShopRoute
             }
         }
     }
 
-    fun addToCart(productId: String) {
-        _cart.update { current ->
-            current + (productId to ((current[productId] ?: 0) + 1))
+    // READ: all products from Supabase (the same rows the businesses manage)
+    private fun loadProducts() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+
+            if (cartOwnerId != UserSession.userId) {
+                cartOwnerId = UserSession.userId
+                _uiState.update { it.copy(cart = emptyMap()) }
+            }
+
+            val products = productRepository.fetchProducts().map { it.toUserPetProduct() }
+
+            _uiState.update { state ->
+                // Keep the cart valid: drop deleted / sold-out products, and never more than the stock
+                val stockById = products.associate { it.id to it.stockQuantity }
+                val checkedCart = state.cart
+                    .mapValues { (productId, quantity) -> minOf(quantity, stockById[productId] ?: 0) }
+                    .filterValues { it > 0 }
+
+                state.copy(isLoading = false, products = products, cart = checkedCart)
+            }
         }
     }
 
-    fun removeFromCart(productId: String) {
-        _cart.update { current ->
-            val quantity = current[productId] ?: return@update current
-            if (quantity <= 1) current - productId
-            else current + (productId to quantity - 1)
+    private fun addToCart(productId: String) {
+        _uiState.update { state ->
+            val product = state.products.find { it.id == productId } ?: return@update state
+            val inCart = state.quantityInCart(productId)
+            when {
+                product.isSoldOut ->
+                    state.copy(errorMessage = "${product.name} is sold out.")
+                inCart >= product.stockQuantity ->
+                    state.copy(errorMessage = "Only ${product.stockQuantity} unit(s) of ${product.name} in stock.")
+                else ->
+                    state.copy(cart = state.cart + (productId to inCart + 1))
+            }
         }
     }
 
-    fun cartQuantity(productId: String): Int = _cart.value[productId] ?: 0
-
-    fun totalCartItems(): Int = _cart.value.values.sum()
-
-    fun clearCart() {
-        _cart.value = emptyMap()
+    private fun removeFromCart(productId: String) {
+        _uiState.update { state ->
+            val inCart = state.quantityInCart(productId)
+            when {
+                inCart <= 0 -> state
+                inCart == 1 -> state.copy(cart = state.cart - productId)
+                else -> state.copy(cart = state.cart + (productId to inCart - 1))
+            }
+        }
     }
-
-    private fun ProductDto.toUserPetProduct(): UserPetProduct = UserPetProduct(
-        id = productId ?: "",
-        name = productName,
-        description = description ?: "",
-        category = category,
-        price = price,
-        imageUrl = imageUrl,
-        badge = if (stockQuantity <= minimumStockLevel) "Low stock" else "In stock"
-    )
 }

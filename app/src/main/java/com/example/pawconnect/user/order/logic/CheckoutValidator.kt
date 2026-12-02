@@ -18,8 +18,11 @@ object CheckoutValidator {
         }
     }
 
+    /** "012-345 6789" -> "0123456789" (how the phone number is saved in Supabase) */
+    fun cleanPhone(phone: String): String = phone.trim().replace(" ", "").replace("-", "")
+
     fun validatePhone(phone: String): String? {
-        val digits = phone.trim().replace(" ", "").replace("-", "")
+        val digits = cleanPhone(phone)
         return when {
             digits.isEmpty() -> "Phone number is required."
             !malaysianMobile.matches(digits) -> "Enter a valid Malaysian mobile number, e.g. 012-3456789."

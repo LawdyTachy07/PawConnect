@@ -19,21 +19,63 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.pawconnect.business.PetProduct.data.BusinessProduct
+import com.example.pawconnect.business.PetProduct.data.PetProductUiState
+import com.example.pawconnect.business.PetProduct.logic.LowStockNotificationHelper
 import com.example.pawconnect.business.PetProduct.logic.PetProductBusinessViewModel
 import com.example.pawconnect.business.PetProduct.logic.ProductValidator
 
+/**
+ * ROUTE: connects the ViewModel to the screen (same pattern as BiteSavers' OrdersRoute).
+ */
 @Composable
-fun PetProductBusinessScreen(
+fun PetProductBusinessRoute(
     viewModel: PetProductBusinessViewModel = viewModel(),
-    onBottomNavigationClicked: (Int) -> Unit = {},
     onViewOrderClick: () -> Unit = {},
     // Tells the parent when Add / Edit opens or closes (so it can go full screen)
     onEditorOpenChange: (Boolean) -> Unit = {}
 ) {
+    val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
 
-    val products by viewModel.products.collectAsState()
+    // Load the latest products from Supabase every time this page opens
+    LaunchedEffect(Unit) {
+        viewModel.onEvent(PetProductUiEvent.OnRefresh)
+    }
+
+    // Unique Feature 3: phone notification when a product reaches its minimum stock level
+    LaunchedEffect(uiState.lowStockProducts) {
+        LowStockNotificationHelper.notifyLowStock(context, uiState.lowStockProducts)
+    }
+
+    PetProductBusinessScreen(
+        state = uiState,
+        onEvent = { event ->
+            when (event) {
+                is PetProductUiEvent.OnViewOrderClicked -> onViewOrderClick()
+                else -> viewModel.onEvent(event)
+            }
+        },
+        onEditorOpenChange = onEditorOpenChange
+    )
+}
+
+/**
+ * SCREEN: only draws the UI from [state] and reports what the business does through [onEvent].
+ */
+@Composable
+fun PetProductBusinessScreen(
+    state: PetProductUiState,
+    onEvent: (PetProductUiEvent) -> Unit,
+    onEditorOpenChange: (Boolean) -> Unit = {}
+) {
+
+    val products = state.products
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
 
     // Add / Edit screen
     var showAddEditScreen by remember {
@@ -46,6 +88,26 @@ fun PetProductBusinessScreen(
 
     LaunchedEffect(showAddEditScreen) {
         onEditorOpenChange(showAddEditScreen)
+    }
+
+    // Show success / error messages from the ViewModel
+    // (while the Add / Edit form is open, its errors are shown inside the form instead)
+    LaunchedEffect(state.errorMessage, state.successMessage, showAddEditScreen) {
+        if (showAddEditScreen) return@LaunchedEffect
+        val message = state.errorMessage ?: state.successMessage
+        if (message != null) {
+            snackbarHostState.showSnackbar(message)
+            onEvent(PetProductUiEvent.OnDismissMessage)
+        }
+    }
+
+    // Close the Add / Edit form after Supabase saved the product
+    LaunchedEffect(state.isProductSaved) {
+        if (state.isProductSaved) {
+            showAddEditScreen = false
+            editingProduct = null
+            onEvent(PetProductUiEvent.OnProductSavedHandled)
+        }
     }
 
     // Phone back button / gesture closes the Add / Edit form instead of leaving the app
@@ -91,21 +153,17 @@ fun PetProductBusinessScreen(
                 editingProduct = null
             },
 
+            isSaving = state.isSaving,
+
+            // Error from Supabase (e.g. upload failed) shown inside the form
+            saveError = state.errorMessage,
+
             onSaveProduct = { product ->
+                // New photo picked? Read it so the ViewModel can upload it to Supabase Storage
+                val imageBytes = product.imageUri?.let { readImageBytes(context, it) }
 
-                if (editingProduct == null) {
-
-                    // ADD NEW PRODUCT
-                    viewModel.addProduct(product)
-
-                } else {
-
-                    // UPDATE EXISTING PRODUCT
-                    viewModel.updateProduct(product)
-                }
-
-                showAddEditScreen = false
-                editingProduct = null
+                // ADD (id is empty) or UPDATE - the form closes when the save succeeds
+                onEvent(PetProductUiEvent.OnSaveProduct(product, imageBytes))
             }
         )
 
@@ -116,7 +174,9 @@ fun PetProductBusinessScreen(
     // MAIN BUSINESS SCREEN
     // -----------------------------------------
 
-    Scaffold { paddingValues ->
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { paddingValues ->
 
         Column(
             modifier = Modifier
@@ -127,6 +187,10 @@ fun PetProductBusinessScreen(
 
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
+
+            if (state.isLoading) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
 
             // -----------------------------------------
             // PAGE HEADING
@@ -178,7 +242,7 @@ fun PetProductBusinessScreen(
                     Column {
 
                         Text(
-                            text = "${viewModel.lowStockCount} Low Stock Products",
+                            text = "${state.lowStockCount} Low Stock Products",
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF8A5200)
                         )
@@ -213,7 +277,7 @@ fun PetProductBusinessScreen(
                     )
 
                     Text(
-                        text = "${products.size} products · ${products.sumOf { it.stockQuantity }} units",
+                        text = "${state.totalProducts} products · ${state.totalUnits} units",
                         color = Color.Gray,
                         fontSize = 13.sp
                     )
@@ -299,34 +363,47 @@ fun PetProductBusinessScreen(
                         fontWeight = FontWeight.Bold
                     )
 
-                    Text(
-                        text = "Order #PC2381",
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    val recentOrder = state.recentOrder
 
-                    Text(
-                        text = "Aisha Rahman · 16 Nov 2026",
-                        color = Color.Gray,
-                        fontSize = 13.sp
-                    )
+                    if (recentOrder == null) {
 
-                    Text(
-                        text = "1 × Daily Balance + 1 × Play Ball Duo"
-                    )
+                        Text(
+                            text = "No shopping orders yet.",
+                            color = Color.Gray,
+                            fontSize = 13.sp
+                        )
 
-                    Text(
-                        text = "RM72.00",
-                        fontWeight = FontWeight.Bold
-                    )
+                    } else {
 
-                    Text(
-                        text = "Delivery delayed",
-                        color = Color(0xFFE58A00),
-                        fontSize = 13.sp
-                    )
+                        Text(
+                            text = "Order #${recentOrder.orderId}",
+                            fontWeight = FontWeight.SemiBold
+                        )
+
+                        Text(
+                            text = "${recentOrder.customerName} · ${recentOrder.orderDate}",
+                            color = Color.Gray,
+                            fontSize = 13.sp
+                        )
+
+                        Text(
+                            text = recentOrder.items.joinToString(" + ") { "${it.quantity} × ${it.productName}" }
+                        )
+
+                        Text(
+                            text = "RM%.2f".format(recentOrder.subtotal),
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        Text(
+                            text = recentOrder.status.label,
+                            color = Color(0xFFE58A00),
+                            fontSize = 13.sp
+                        )
+                    }
 
                     TextButton(
-                        onClick = onViewOrderClick
+                        onClick = { onEvent(PetProductUiEvent.OnViewOrderClicked) }
                     ) {
 
                         Text("View Order")
@@ -363,7 +440,7 @@ fun PetProductBusinessScreen(
                 TextButton(
                     onClick = {
 
-                        viewModel.deleteProduct(product.id)
+                        onEvent(PetProductUiEvent.OnDeleteProduct(product.id))
 
                         productPendingDelete = null
                     }
@@ -483,9 +560,11 @@ fun PetProductBusinessScreen(
                             ProductValidator.validateRestock(restockAmount, selectedProduct.stockQuantity) == null
                         ) {
 
-                            viewModel.restockProduct(
-                                productId = selectedProduct.id,
-                                additionalStock = amount
+                            onEvent(
+                                PetProductUiEvent.OnRestockProduct(
+                                    productId = selectedProduct.id,
+                                    amount = amount
+                                )
                             )
 
                             selectedProductId = null
@@ -518,3 +597,11 @@ fun PetProductBusinessScreen(
         )
     }
 }
+
+/** Reads the photo picked from the gallery so it can be uploaded. Returns null if it cannot be read. */
+private fun readImageBytes(context: android.content.Context, uriString: String): ByteArray? =
+    try {
+        context.contentResolver.openInputStream(android.net.Uri.parse(uriString))?.use { it.readBytes() }
+    } catch (e: Exception) {
+        null
+    }

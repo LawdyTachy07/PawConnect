@@ -36,7 +36,7 @@ import androidx.compose.ui.res.painterResource
 import coil.compose.AsyncImage
 import com.example.pawconnect.business.PetProduct.data.BusinessProduct
 import com.example.pawconnect.business.PetProduct.logic.ProductValidator
-import java.util.UUID
+import com.example.pawconnect.data.model.ProductCategory
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,6 +44,8 @@ fun AddEditProductScreen(
     existingProduct: BusinessProduct? = null,
     otherProductNames: List<String> = emptyList(),
     onBackClick: () -> Unit = {},
+    isSaving: Boolean = false,                 // true while Supabase is saving (button disabled)
+    saveError: String? = null,                 // error from Supabase, e.g. photo upload failed
     onSaveProduct: (BusinessProduct) -> Unit
 ) {
     val isEditing = existingProduct != null
@@ -111,13 +113,8 @@ fun AddEditProductScreen(
         mutableStateOf(false)
     }
 
-    val productCategories = listOf(
-        "Food",
-        "Toys",
-        "Accessories",
-        "Health",
-        "Other"
-    )
+    // Same categories as the PRODUCT table in the data dictionary
+    val productCategories = ProductCategory.ALL
 
     Scaffold(
         topBar = {
@@ -431,12 +428,28 @@ fun AddEditProductScreen(
                 }
             }
 
+            if (saveError != null) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer
+                ) {
+                    Text(
+                        text = saveError,
+                        modifier = Modifier.padding(12.dp),
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        fontSize = 14.sp
+                    )
+                }
+            }
+
             Button(
+                enabled = !isSaving,
                 onClick = {
                     attemptedSave = true
                     if (validateAll()) {
                         val newProduct = BusinessProduct(
-                            id = existingProduct?.id ?: UUID.randomUUID().toString(),
+                            id = existingProduct?.id ?: "",   // empty = new product, Supabase creates PR####
                             name = productName.trim(),
                             category = category.trim(),
                             subtitle = subtitle.trim(),
@@ -464,7 +477,11 @@ fun AddEditProductScreen(
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(
-                    text = if (isEditing) "Save Changes" else "Add Product",
+                    text = when {
+                        isSaving -> "Saving..."
+                        isEditing -> "Save Changes"
+                        else -> "Add Product"
+                    },
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )

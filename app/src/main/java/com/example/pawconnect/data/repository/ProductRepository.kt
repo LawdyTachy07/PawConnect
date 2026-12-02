@@ -6,137 +6,82 @@ import com.example.pawconnect.data.remote.UserSession
 import com.example.pawconnect.data.remote.dto.ProductDto
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.storage.storage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
-/** Shared in-memory store for newly added/updated products during the app session. */
-object LocalProductStore {
-    private val addedProducts = mutableListOf<ProductDto>()
-
-    fun add(dto: ProductDto) {
-        addedProducts.removeAll { (dto.productId != null && it.productId == dto.productId) || it.productName.equals(dto.productName, ignoreCase = true) }
-        addedProducts.add(0, dto)
-    }
-
-    fun update(dto: ProductDto) {
-        val index = addedProducts.indexOfFirst { it.productId == dto.productId || it.productName.equals(dto.productName, ignoreCase = true) }
-        if (index != -1) {
-            addedProducts[index] = dto
-        } else {
-            add(dto)
-        }
-    }
-
-    fun updateStock(productId: String, newStock: Int) {
-        val index = addedProducts.indexOfFirst { it.productId == productId }
-        if (index != -1) {
-            addedProducts[index] = addedProducts[index].copy(stockQuantity = newStock)
-        }
-    }
-
-    fun delete(productId: String) {
-        addedProducts.removeAll { it.productId == productId }
-    }
-
-    fun getAll(): List<ProductDto> = addedProducts.toList()
-}
 
 /** PRODUCT table - Module 5 Product Listing + Unique Feature 3 Low-Stock Notification. */
 class ProductRepository {
     private val client = SupabaseClient.client
 
-    // 1. Shop page: all products, optional name search and category filter
-    suspend fun fetchProducts(search: String? = null, category: String? = null): List<ProductDto> =
-        withContext(Dispatchers.IO) {
-            val remoteList = try {
-                client.from("products")
-                    .select {
-                        filter {
-                            if (!search.isNullOrBlank()) ilike("product_name", "%${search.trim()}%")
-                            if (category != null) eq("category", category)
-                        }
-                        order("created_at", Order.DESCENDING)
-                    }
-                    .decodeList<ProductDto>()
-            } catch (e: Exception) {
-                Log.e("ProductRepository", "fetchProducts error: ${e.message}", e)
-                emptyList()
-            }
-
-            // Combine remote items with local session items (avoiding duplicates)
-            val combined = (LocalProductStore.getAll() + remoteList)
-                .distinctBy { it.productId ?: it.productName }
-
-            combined.filter { item ->
-                val matchesSearch = search.isNullOrBlank() ||
-                        item.productName.contains(search, ignoreCase = true) ||
-                        (item.description?.contains(search, ignoreCase = true) == true)
-
-                val matchesCategory = category == null || category == "All" ||
-                        item.category.equals(category, ignoreCase = true)
-
-                matchesSearch && matchesCategory
-            }
-        }
-
-    // 2. Product detail screen
-    suspend fun fetchProductById(productId: String): ProductDto? = withContext(Dispatchers.IO) {
-        LocalProductStore.getAll().find { it.productId == productId } ?: run {
-            try {
-                client.from("products")
-                    .select { filter { eq("product_id", productId) } }
-                    .decodeSingle<ProductDto>()
-            } catch (e: Exception) {
-                Log.e("ProductRepository", "fetchProductById error for $productId: ${e.message}", e)
-                null
-            }
+    // 1. Shop page (customer): every product from every business
+    suspend fun fetchProducts(): List<ProductDto> = withContext(Dispatchers.IO) {
+        try {
+            client.from("products")
+                .select { order("created_at", Order.DESCENDING) }
+                .decodeList<ProductDto>()
+        } catch (e: Exception) {
+            Log.e("ProductRepository", "fetchProducts error: ${e.message}", e)
+            emptyList()
         }
     }
 
-    // 3. Business listing page: products of the logged-in business (or the businessId given)
-    suspend fun fetchMyProducts(businessId: String? = UserSession.businessId): List<ProductDto> =
-        withContext(Dispatchers.IO) {
-            val remoteList = if (businessId != null) {
-                try {
-                    client.from("products")
-                        .select {
-                            filter { eq("business_id", businessId) }
-                            order("created_at", Order.DESCENDING)
-                        }
-                        .decodeList<ProductDto>()
-                } catch (e: Exception) {
-                    Log.e("ProductRepository", "fetchMyProducts error: ${e.message}", e)
-                    emptyList()
-                }
-            } else emptyList()
-
-            (LocalProductStore.getAll() + remoteList).distinctBy { it.productId ?: it.productName }
+    // 2. Product detail
+    suspend fun fetchProductById(productId: String): ProductDto? = withContext(Dispatchers.IO) {
+        try {
+            client.from("products")
+                .select { filter { eq("product_id", productId) } }
+                .decodeSingle<ProductDto>()
+        } catch (e: Exception) {
+            Log.e("ProductRepository", "fetchProductById error for $productId: ${e.message}", e)
+            null
         }
+    }
 
-    // 4. Unique Feature 3: products whose stock_quantity <= minimum_stock_level
-    suspend fun fetchLowStockProducts(businessId: String? = UserSession.businessId): List<ProductDto> =
-        fetchMyProducts(businessId)
-            .filter { it.stockQuantity <= it.minimumStockLevel }
-            .sortedBy { it.stockQuantity }
+    // 3. Several products at once, e.g. to show product names inside an order
+    suspend fun fetchProductsByIds(productIds: List<String>): List<ProductDto> = withContext(Dispatchers.IO) {
+        if (productIds.isEmpty()) return@withContext emptyList()
+        try {
+            client.from("products")
+                .select { filter { isIn("product_id", productIds.distinct()) } }
+                .decodeList<ProductDto>()
+        } catch (e: Exception) {
+            Log.e("ProductRepository", "fetchProductsByIds error: ${e.message}", e)
+            emptyList()
+        }
+    }
 
-    // 5. Add a product
+    // 4. Business listing page: products of the logged-in business
+    suspend fun fetchMyProducts(): List<ProductDto> = withContext(Dispatchers.IO) {
+        val businessId = UserSession.businessId ?: return@withContext emptyList()
+        try {
+            client.from("products")
+                .select {
+                    filter { eq("business_id", businessId) }
+                    order("created_at", Order.DESCENDING)
+                }
+                .decodeList<ProductDto>()
+        } catch (e: Exception) {
+            Log.e("ProductRepository", "fetchMyProducts error: ${e.message}", e)
+            emptyList()
+        }
+    }
+
+    // 5. Add a product (leave productId null - the database creates PR####)
     suspend fun addProduct(product: ProductDto): Result<ProductDto> = withContext(Dispatchers.IO) {
-        LocalProductStore.add(product)
         try {
             val saved = client.from("products")
                 .insert(product) { select() }
                 .decodeSingle<ProductDto>()
-            LocalProductStore.add(saved)
             Result.success(saved)
         } catch (e: Exception) {
             Log.e("ProductRepository", "addProduct error: ${e.message}", e)
-            Result.success(product) // Return local product on offline fallback
+            Result.failure(Exception(friendlyError(e, "Failed to add product.")))
         }
     }
 
-    // 6. Save an edited product
+    // 6. Save an edited product (product.productId must be set)
     suspend fun updateProduct(product: ProductDto): Result<ProductDto> = withContext(Dispatchers.IO) {
-        LocalProductStore.update(product)
         try {
             val productId = product.productId ?: throw IllegalStateException("Product ID is missing.")
             val saved = client.from("products")
@@ -145,18 +90,16 @@ class ProductRepository {
                     filter { eq("product_id", productId) }
                 }
                 .decodeList<ProductDto>()
-                .firstOrNull() ?: product
-            LocalProductStore.update(saved)
+                .firstOrNull() ?: throw IllegalStateException("Product not found or you are not allowed to edit it.")
             Result.success(saved)
         } catch (e: Exception) {
             Log.e("ProductRepository", "updateProduct error: ${e.message}", e)
-            Result.success(product)
+            Result.failure(Exception(friendlyError(e, "Failed to update product.")))
         }
     }
 
     // 7. Restock: set a new stock number
     suspend fun updateStock(productId: String, newStock: Int): Result<Unit> = withContext(Dispatchers.IO) {
-        LocalProductStore.updateStock(productId, newStock)
         try {
             if (newStock < 0) throw IllegalStateException("Stock cannot be negative.")
             client.from("products")
@@ -166,20 +109,35 @@ class ProductRepository {
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e("ProductRepository", "updateStock error: ${e.message}", e)
-            Result.success(Unit)
+            Result.failure(Exception(friendlyError(e, "Failed to update stock.")))
         }
     }
 
-    // 8. Delete
+    // 8. Delete (fails if the product is already in an order - order history is kept)
     suspend fun deleteProduct(productId: String): Result<Unit> = withContext(Dispatchers.IO) {
-        LocalProductStore.delete(productId)
         try {
             client.from("products")
                 .delete { filter { eq("product_id", productId) } }
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e("ProductRepository", "deleteProduct error: ${e.message}", e)
-            Result.success(Unit)
+            Result.failure(Exception(friendlyError(e, "Failed to delete product.")))
+        }
+    }
+
+    // 9. Upload a product photo to the "product_images" bucket and return its public link
+    //    (same way Member 2 uploads pet photos to "pet_images")
+    suspend fun uploadProductImage(imageBytes: ByteArray): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val fileName = "product_${UserSession.businessId ?: "shop"}_${System.currentTimeMillis()}.jpg"
+            val bucket = client.storage.from("product_images")
+            bucket.upload(fileName, imageBytes) {
+                upsert = true
+            }
+            Result.success(bucket.publicUrl(fileName))
+        } catch (e: Exception) {
+            Log.e("ProductRepository", "uploadProductImage error: ${e.message}", e)
+            Result.failure(Exception(friendlyError(e, "Failed to upload product photo.")))
         }
     }
 }

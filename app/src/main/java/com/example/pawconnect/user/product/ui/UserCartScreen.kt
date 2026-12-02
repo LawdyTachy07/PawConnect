@@ -16,27 +16,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.example.pawconnect.user.product.logic.UserProductViewModel
+import com.example.pawconnect.user.product.data.UserShopUiState
 
+/**
+ * SCREEN: the cart. Uses the same state as the shop (the cart lives in UserProductViewModel).
+ */
 @Composable
 fun UserCartScreen(
-    shopViewModel: UserProductViewModel,
+    state: UserShopUiState,
+    onEvent: (UserShopUiEvent) -> Unit,
     modifier: Modifier = Modifier,
     onBackClick: () -> Unit,
     onProceedToCheckout: () -> Unit
 ) {
-    val products by shopViewModel.products.collectAsState()
-    val cart by shopViewModel.cart.collectAsState()
-
-    // Only include products that are currently in the cart
-    val cartProducts = products.filter { product ->
-        (cart[product.id] ?: 0) > 0
-    }
-
-    // Calculate subtotal
-    val subtotal = cartProducts.sumOf { product ->
-        product.price * (cart[product.id] ?: 0)
-    }
+    // Only the products that are currently in the cart, and their total
+    val cartProducts = state.cartProducts
+    val subtotal = state.cartSubtotal
 
     Column(
         modifier = modifier
@@ -117,7 +112,7 @@ fun UserCartScreen(
             // Cart product list
             cartProducts.forEach { product ->
 
-                val quantity = cart[product.id] ?: 0
+                val quantity = state.quantityInCart(product.id)
                 val lineTotal = product.price * quantity
 
                 Card(
@@ -183,7 +178,7 @@ fun UserCartScreen(
                             ) {
                                 IconButton(
                                     onClick = {
-                                        shopViewModel.removeFromCart(product.id)
+                                        onEvent(UserShopUiEvent.OnRemoveFromCart(product.id))
                                     },
                                     enabled = quantity > 0,
                                     modifier = Modifier.size(32.dp)
@@ -202,8 +197,10 @@ fun UserCartScreen(
 
                                 IconButton(
                                     onClick = {
-                                        shopViewModel.addToCart(product.id)
+                                        onEvent(UserShopUiEvent.OnAddToCart(product.id))
                                     },
+                                    // cannot add more than the stock the business has
+                                    enabled = quantity < product.stockQuantity,
                                     modifier = Modifier.size(32.dp)
                                 ) {
                                     Icon(

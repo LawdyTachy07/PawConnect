@@ -22,17 +22,16 @@ import com.example.pawconnect.ui.components.PawConnectBottomBar
 import com.example.pawconnect.ui.components.PawConnectTopAppBar
 import com.example.pawconnect.ui.theme.PawConnectTheme
 import com.example.pawconnect.user.product.logic.UserProductViewModel
-import com.example.pawconnect.user.order.logic.OrderViewModel
 
 // Import User Screens
 import com.example.pawconnect.user.adopt.ui.UserAdoptScreen
-import com.example.pawconnect.user.product.ui.UserShopScreen
+import com.example.pawconnect.user.product.ui.UserShopRoute
 import com.example.pawconnect.user.book.ui.UserBookScreen
 
 // Import Business Screens
 import com.example.pawconnect.business.overview.ui.BusinessOverviewScreen
 import com.example.pawconnect.business.listings.ui.BusinessListingsHubScreen
-import com.example.pawconnect.business.orders.BusinessOrdersScreen
+import com.example.pawconnect.business.order.ui.BusinessOrdersRoute
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,8 +86,7 @@ fun PawConnectMainShell(
     // Track currently selected bottom tab index (0 to 3) preserved across rotation
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
 
-    val userProductViewModel: UserProductViewModel = viewModel()
-    val orderViewModel: OrderViewModel = viewModel() // Initialized shared OrderViewModel for Module 6
+    val userProductViewModel: UserProductViewModel = viewModel() // Module 5: shop + cart (kept when switching tabs)
 
     // True while a full-screen Add / Edit form is open: hides the top bar and bottom bar
     var hideAppChrome by rememberSaveable { mutableStateOf(false) }
@@ -155,7 +153,7 @@ fun PawConnectMainShell(
                         // Add / Edit Pet or Product opens full screen
                         onEditorOpenChange = { isOpen -> hideAppChrome = isOpen }
                     )
-                    2 -> BusinessOrdersScreen(orderViewModel = orderViewModel)
+                    2 -> BusinessOrdersRoute()
                     3 -> ProfileScreen(
                         authViewModel = authViewModel,
                         onLoggedOut = { }
@@ -165,9 +163,8 @@ fun PawConnectMainShell(
                 // USER SCREENS
                 when (selectedTabIndex) {
                     0 -> UserAdoptScreen(currentUserName = currentUser.fullName)
-                    1 -> UserShopScreen(
+                    1 -> UserShopRoute(
                         shopViewModel = userProductViewModel,
-                        orderViewModel = orderViewModel,
                         onProfileClick = {
                             selectedTabIndex = 3
                         },

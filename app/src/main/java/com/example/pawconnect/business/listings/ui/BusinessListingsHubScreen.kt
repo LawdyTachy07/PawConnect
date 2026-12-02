@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.pawconnect.business.PetProduct.data.BusinessProduct
 import com.example.pawconnect.business.PetProduct.logic.PetProductBusinessViewModel
-import com.example.pawconnect.business.PetProduct.ui.PetProductBusinessScreen
+import com.example.pawconnect.business.PetProduct.ui.PetProductBusinessRoute
 import com.example.pawconnect.ui.components.CollapsingHeaderLayout
 import com.example.pawconnect.ui.theme.PawConnectColors
 
@@ -73,8 +73,8 @@ fun BusinessListingsHubScreen(
     }
 
     // Unique Feature 3: Low-Stock Notification (stock at or below minimum level)
-    val products by productViewModel.products.collectAsState()
-    val lowStockProducts = products.filter { it.isLowStock }
+    val productState by productViewModel.uiState.collectAsState()
+    val lowStockProducts = productState.lowStockProducts
 
     // The header (title, bell and Pets / Products / Services selector) scrolls away
     // together with the list below it, and comes back when you scroll to the top.
@@ -132,7 +132,7 @@ fun BusinessListingsHubScreen(
                 onEditorOpenChange = reportEditorOpen
             )
 
-            ListingSection.PRODUCTS -> PetProductBusinessScreen(
+            ListingSection.PRODUCTS -> PetProductBusinessRoute(
                 viewModel = productViewModel,
                 onViewOrderClick = onViewOrderClick,
                 onEditorOpenChange = reportEditorOpen

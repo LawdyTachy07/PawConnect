@@ -18,30 +18,59 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.pawconnect.user.order.data.CheckoutUiState
 import com.example.pawconnect.user.order.data.OrderItem
-import com.example.pawconnect.user.order.logic.CheckoutValidator
-import com.example.pawconnect.user.order.logic.OrderViewModel
+import com.example.pawconnect.user.order.logic.CheckoutViewModel
 
+/**
+ * ROUTE: connects CheckoutViewModel to the screen (same pattern as BiteSavers' checkout).
+ */
+@Composable
+fun CheckoutRoute(
+    cartItems: List<OrderItem>,
+    onBackClick: () -> Unit,
+    onOrderPlaced: (String) -> Unit,
+    viewModel: CheckoutViewModel = viewModel()
+) {
+    val uiState by viewModel.uiState.collectAsState()
+
+    // Start a fresh checkout with the items in the cart
+    LaunchedEffect(Unit) {
+        viewModel.loadCheckout(cartItems)
+    }
+
+    // Order saved in Supabase -> go to My Orders
+    LaunchedEffect(uiState.isOrderPlaced) {
+        if (uiState.isOrderPlaced) {
+            viewModel.onEvent(CheckoutUiEvent.OnOrderPlacedHandled)
+            onOrderPlaced(uiState.placedOrderId.orEmpty())
+        }
+    }
+
+    UserCheckoutScreen(
+        state = uiState,
+        onEvent = { event ->
+            when (event) {
+                is CheckoutUiEvent.OnNavigateBack -> onBackClick()
+                else -> viewModel.onEvent(event)
+            }
+        }
+    )
+}
+
+/**
+ * SCREEN: only draws [state] and reports what the customer does through [onEvent].
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UserCheckoutScreen(
-    cartItems: List<OrderItem>,
-    orderViewModel: OrderViewModel,
-    onBackClick: () -> Unit,
-    onClearCart: () -> Unit,
-    onOrderPlaced: (String) -> Unit
+    state: CheckoutUiState,
+    onEvent: (CheckoutUiEvent) -> Unit
 ) {
-    var customerName by remember { mutableStateOf("") }
-    var customerPhone by remember { mutableStateOf("") }
-    var deliveryAddress by remember { mutableStateOf("") }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var attemptedSubmit by remember { mutableStateOf(false) }
-    var nameError by remember { mutableStateOf<String?>(null) }
-    var phoneError by remember { mutableStateOf<String?>(null) }
-    var addressError by remember { mutableStateOf<String?>(null) }
-
-    val subtotal = cartItems.sumOf { it.price * it.quantity }
-    val platformCommission = subtotal * 0.05
+    val cartItems = state.cartItems
+    val subtotal = state.subtotal
+    val platformCommission = state.platformFee
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -55,7 +84,7 @@ fun UserCheckoutScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBackClick) {
+                    IconButton(onClick = { onEvent(CheckoutUiEvent.OnNavigateBack) }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
@@ -77,6 +106,10 @@ fun UserCheckoutScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            if (state.isLoading) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
             // Delivery Details Card
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -104,46 +137,34 @@ fun UserCheckoutScreen(
                     }
 
                     OutlinedTextField(
-                        value = customerName,
-                        onValueChange = {
-                            customerName = it
-                            errorMessage = null
-                            if (attemptedSubmit) nameError = CheckoutValidator.validateName(it)
-                        },
+                        value = state.customerName,
+                        onValueChange = { onEvent(CheckoutUiEvent.OnNameChange(it)) },
                         label = { Text("Recipient Full Name") },
-                        isError = nameError != null,
-                        supportingText = { nameError?.let { msg -> Text(msg) } },
+                        isError = state.nameError != null,
+                        supportingText = { state.nameError?.let { msg -> Text(msg) } },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp)
                     )
 
                     OutlinedTextField(
-                        value = customerPhone,
-                        onValueChange = {
-                            customerPhone = it
-                            errorMessage = null
-                            if (attemptedSubmit) phoneError = CheckoutValidator.validatePhone(it)
-                        },
+                        value = state.customerPhone,
+                        onValueChange = { onEvent(CheckoutUiEvent.OnPhoneChange(it)) },
                         label = { Text("Phone Number (e.g. +6012-3456789)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        isError = phoneError != null,
-                        supportingText = { phoneError?.let { msg -> Text(msg) } },
+                        isError = state.phoneError != null,
+                        supportingText = { state.phoneError?.let { msg -> Text(msg) } },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp)
                     )
 
                     OutlinedTextField(
-                        value = deliveryAddress,
-                        onValueChange = {
-                            deliveryAddress = it
-                            errorMessage = null
-                            if (attemptedSubmit) addressError = CheckoutValidator.validateAddress(it)
-                        },
+                        value = state.deliveryAddress,
+                        onValueChange = { onEvent(CheckoutUiEvent.OnAddressChange(it)) },
                         label = { Text("Delivery Address") },
-                        isError = addressError != null,
-                        supportingText = { addressError?.let { msg -> Text(msg) } },
+                        isError = state.addressError != null,
+                        supportingText = { state.addressError?.let { msg -> Text(msg) } },
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 2,
                         shape = RoundedCornerShape(12.dp)
@@ -232,9 +253,9 @@ fun UserCheckoutScreen(
                 }
             }
 
-            if (errorMessage != null) {
+            if (state.errorMessage != null) {
                 Text(
-                    text = errorMessage!!,
+                    text = state.errorMessage,
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold
@@ -242,29 +263,9 @@ fun UserCheckoutScreen(
             }
 
             Button(
-                onClick = {
-                    attemptedSubmit = true
-                    nameError = CheckoutValidator.validateName(customerName)
-                    phoneError = CheckoutValidator.validatePhone(customerPhone)
-                    addressError = CheckoutValidator.validateAddress(deliveryAddress)
-                    when {
-                        cartItems.isEmpty() -> errorMessage = "Your cart is empty. Add a product before checking out."
-                        nameError != null || phoneError != null || addressError != null ->
-                            errorMessage = "Please fix the highlighted delivery details."
-                        else -> {
-                            orderViewModel.placeOrder(
-                                customerName = customerName.trim(),
-                                customerPhone = customerPhone.trim(),
-                                deliveryAddress = deliveryAddress.trim(),
-                                items = cartItems,
-                                onOrderCreated = { newOrderId ->
-                                    onClearCart()
-                                    onOrderPlaced(newOrderId)
-                                }
-                            )
-                        }
-                    }
-                },
+                // Validation + saving happen in CheckoutViewModel
+                onClick = { onEvent(CheckoutUiEvent.OnConfirmOrderClicked) },
+                enabled = !state.isLoading,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
@@ -275,7 +276,7 @@ fun UserCheckoutScreen(
                 )
             ) {
                 Text(
-                    text = "Confirm Order • RM %.2f".format(subtotal),
+                    text = if (state.isLoading) "Placing order..." else "Confirm Order • RM %.2f".format(subtotal),
                     style = MaterialTheme.typography.labelLarge
                 )
             }

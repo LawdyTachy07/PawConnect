@@ -13,20 +13,62 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.pawconnect.user.order.data.OrderStatus
 import com.example.pawconnect.user.order.data.UserOrder
-import com.example.pawconnect.user.order.logic.OrderViewModel
+import com.example.pawconnect.user.order.data.UserOrdersUiState
+import com.example.pawconnect.user.order.logic.UserOrdersViewModel
 
+/**
+ * ROUTE: connects UserOrdersViewModel to the screen.
+ */
+@Composable
+fun UserOrdersRoute(
+    onBackClick: () -> Unit,
+    viewModel: UserOrdersViewModel = viewModel()
+) {
+    val uiState by viewModel.uiState.collectAsState()
+
+    // Always show the latest status (the business may have shipped the order)
+    LaunchedEffect(Unit) {
+        viewModel.onEvent(UserOrdersUiEvent.OnRefresh)
+    }
+
+    UserOrdersScreen(
+        state = uiState,
+        onEvent = { event ->
+            when (event) {
+                is UserOrdersUiEvent.OnNavigateBack -> onBackClick()
+                else -> viewModel.onEvent(event)
+            }
+        }
+    )
+}
+
+/**
+ * SCREEN: only draws [state] and reports what the customer does through [onEvent].
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UserOrdersScreen(
-    orderViewModel: OrderViewModel,
-    onBackClick: () -> Unit
+    state: UserOrdersUiState,
+    onEvent: (UserOrdersUiEvent) -> Unit
 ) {
-    val orders by orderViewModel.orders.collectAsState()
+    val orders = state.orders
+    val snackbarHostState = remember { SnackbarHostState() }
+    var orderPendingCancel by remember { mutableStateOf<UserOrder?>(null) }
+
+    LaunchedEffect(state.errorMessage, state.successMessage) {
+        val message = state.errorMessage ?: state.successMessage
+        if (message != null) {
+            snackbarHostState.showSnackbar(message)
+            onEvent(UserOrdersUiEvent.OnDismissMessage)
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -37,7 +79,7 @@ fun UserOrdersScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBackClick) {
+                    IconButton(onClick = { onEvent(UserOrdersUiEvent.OnNavigateBack) }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
@@ -59,7 +101,7 @@ fun UserOrdersScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "You have no orders yet.",
+                    text = if (state.isLoading) "Loading your orders..." else "You have no orders yet.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -75,12 +117,44 @@ fun UserOrdersScreen(
                 items(orders, key = { it.orderId }) { order ->
                     UserOrderCard(
                         order = order,
-                        onCancelClick = { orderViewModel.cancelOrder(order.orderId) }
+                        onCancelClick = { orderPendingCancel = order }
                     )
                 }
             }
         }
     }
+
+    orderPendingCancel?.let { order ->
+        CancelOrderDialog(
+            order = order,
+            onConfirm = {
+                onEvent(UserOrdersUiEvent.OnCancelOrder(order.orderId))
+                orderPendingCancel = null
+            },
+            onDismiss = { orderPendingCancel = null }
+        )
+    }
+}
+
+@Composable
+private fun CancelOrderDialog(
+    order: UserOrder,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Cancel Order?") },
+        text = { Text("Cancel order #${order.orderId}? The items will be returned to the shop's stock.") },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text("Cancel Order", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Keep Order") }
+        }
+    )
 }
 
 @Composable
@@ -157,7 +231,7 @@ private fun UserOrderCard(
                     color = MaterialTheme.colorScheme.primary
                 )
 
-                if (order.status == OrderStatus.PROCESSING) {
+                if (order.canCancel) {
                     OutlinedButton(
                         onClick = onCancelClick,
                         shape = RoundedCornerShape(10.dp),

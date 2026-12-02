@@ -1,15 +1,15 @@
 package com.example.pawconnect.user.navigation
 
-import androidx.compose.runtime.*
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
-import com.example.pawconnect.user.order.data.OrderItem
-import com.example.pawconnect.user.order.logic.OrderViewModel
-import com.example.pawconnect.user.order.ui.UserCheckoutScreen
-import com.example.pawconnect.user.order.ui.UserOrdersScreen
+import com.example.pawconnect.user.order.ui.CheckoutRoute
+import com.example.pawconnect.user.order.ui.UserOrdersRoute
 import com.example.pawconnect.user.product.logic.UserProductViewModel
 import com.example.pawconnect.user.product.ui.UserCartScreen
+import com.example.pawconnect.user.product.ui.UserShopUiEvent
 
 object UserRoutes {
     const val CART = "user_cart"
@@ -17,53 +17,33 @@ object UserRoutes {
     const val ORDERS = "user_orders"
 }
 
+/**
+ * Optional NavHost version of Cart -> Checkout -> My Orders.
+ * (The app currently moves between these pages inside UserShopRoute.)
+ */
 fun NavGraphBuilder.userOrderNavGraph(
     navController: NavController,
-    shopViewModel: UserProductViewModel,
-    orderViewModel: OrderViewModel
+    shopViewModel: UserProductViewModel
 ) {
-    // 1. Your Existing Cart Screen Route
+    // 1. Cart
     composable(UserRoutes.CART) {
+        val state by shopViewModel.uiState.collectAsState()
         UserCartScreen(
-            shopViewModel = shopViewModel,
+            state = state,
+            onEvent = shopViewModel::onEvent,
             onBackClick = { navController.popBackStack() },
-            onProceedToCheckout = {
-                // Navigate to Checkout when the button is clicked!
-                navController.navigate(UserRoutes.CHECKOUT)
-            }
+            onProceedToCheckout = { navController.navigate(UserRoutes.CHECKOUT) }
         )
     }
 
-    // 2. Module 6: Checkout Screen Route
+    // 2. Module 6: Checkout
     composable(UserRoutes.CHECKOUT) {
-        val products by shopViewModel.products.collectAsState()
-        val cart by shopViewModel.cart.collectAsState()
-
-        // Convert the active cart map into OrderItems for checkout summary
-        val cartItems = remember(products, cart) {
-            products.mapNotNull { product ->
-                val qty = cart[product.id] ?: 0
-                if (qty > 0) {
-                    OrderItem(
-                        productId = product.id,
-                        productName = product.name,
-                        price = product.price,
-                        quantity = qty
-                    )
-                } else null
-            }
-        }
-
-        UserCheckoutScreen(
-            cartItems = cartItems,
-            orderViewModel = orderViewModel,
+        val state by shopViewModel.uiState.collectAsState()
+        CheckoutRoute(
+            cartItems = state.cartItems,
             onBackClick = { navController.popBackStack() },
-            onClearCart = {
-                // Clear cart items in your shopViewModel after placing the order
-                shopViewModel.clearCart() // (or reset your cart state here)
-            },
-            onOrderPlaced = { _ ->
-                // Navigate to My Orders and clear checkout from backstack
+            onOrderPlaced = {
+                shopViewModel.onEvent(UserShopUiEvent.OnClearCart)
                 navController.navigate(UserRoutes.ORDERS) {
                     popUpTo(UserRoutes.CART)
                 }
@@ -71,11 +51,8 @@ fun NavGraphBuilder.userOrderNavGraph(
         )
     }
 
-    // 3. Module 6: User Order History Screen Route
+    // 3. Module 6: My Orders
     composable(UserRoutes.ORDERS) {
-        UserOrdersScreen(
-            orderViewModel = orderViewModel,
-            onBackClick = { navController.popBackStack() }
-        )
+        UserOrdersRoute(onBackClick = { navController.popBackStack() })
     }
 }

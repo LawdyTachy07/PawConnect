@@ -14,5 +14,8 @@ data class OrderDto(
     @SerialName("total_amount") val totalAmount: Double? = null,  // calculated by database from ORDER_ITEM subtotals
     @SerialName("order_status") val orderStatus: String? = null,  // 'Pending' (default), 'Processing', 'Shipped', 'Completed', 'Cancelled'
     @SerialName("payment_status") val paymentStatus: String? = null,  // 'Unpaid' (default), 'Paid', 'Refunded'
+    @SerialName("recipient_name") val recipientName: String? = null,  // typed in at checkout
+    @SerialName("recipient_phone") val recipientPhone: String? = null,  // typed in at checkout (digits only)
+    @SerialName("delivery_address") val deliveryAddress: String? = null,  // typed in at checkout
     @SerialName("created_at") val createdAt: String? = null  // set by database
 )

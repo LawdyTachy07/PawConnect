@@ -120,6 +120,7 @@ fun UserProductCard(
             Spacer(Modifier.height(7.dp))
             Button(
                 onClick = onAddToCart,
+                enabled = !product.isSoldOut,
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 5.dp, vertical = 7.dp),
                 shape = RoundedCornerShape(11.dp)
@@ -127,7 +128,11 @@ fun UserProductCard(
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(3.dp))
                 Text(
-                    if (quantityInCart == 0) "Add to Cart" else "Add more ($quantityInCart)",
+                    when {
+                        product.isSoldOut -> "Sold out"
+                        quantityInCart == 0 -> "Add to Cart"
+                        else -> "Add more ($quantityInCart)"
+                    },
                     fontSize = 10.sp
                 )
             }
@@ -158,8 +163,7 @@ fun UserProductCardLightPreview() {
                     description = "Adult dog food · 2 kg",
                     category = "Food",
                     price = 48.00,
-                    imageUrl = null,
-                    badge = "In stock"
+                    imageUrl = null
                 ),
                 quantityInCart = 0,
                 onAddToCart = {},
@@ -190,8 +194,7 @@ fun UserProductCardDarkPreview() {
                     description = "Rubber toys · Set of 2",
                     category = "Toys",
                     price = 18.00,
-                    imageUrl = null,
-                    badge = "In stock"
+                    imageUrl = null
                 ),
                 quantityInCart = 2,
                 onAddToCart = {},

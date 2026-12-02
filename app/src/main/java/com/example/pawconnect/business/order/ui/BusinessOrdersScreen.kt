@@ -1,4 +1,4 @@
-package com.example.pawconnect.business.orders
+package com.example.pawconnect.business.order.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -12,27 +12,60 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.pawconnect.business.order.data.BusinessOrdersUiState
+import com.example.pawconnect.business.order.logic.BusinessOrdersViewModel
 import com.example.pawconnect.user.order.data.OrderStatus
 import com.example.pawconnect.user.order.data.UserOrder
-import com.example.pawconnect.user.order.logic.OrderViewModel
 import com.example.pawconnect.user.order.ui.OrderStatusBadge
 
+/**
+ * ROUTE: connects BusinessOrdersViewModel to the screen.
+ */
 @Composable
-fun BusinessOrdersScreen(
-    orderViewModel: OrderViewModel,
-    modifier: Modifier = Modifier
+fun BusinessOrdersRoute(
+    modifier: Modifier = Modifier,
+    viewModel: BusinessOrdersViewModel = viewModel()
 ) {
-    val orders by orderViewModel.orders.collectAsState()
-    var selectedFilter by remember { mutableStateOf("All") }
-    val filters = listOf("All", "Processing", "Shipped", "Completed")
+    val uiState by viewModel.uiState.collectAsState()
 
-    val filteredOrders = remember(orders, selectedFilter) {
-        if (selectedFilter == "All") orders
-        else orders.filter { it.status.label == selectedFilter }
+    // Load new orders from Supabase every time the Orders tab opens
+    LaunchedEffect(Unit) {
+        viewModel.onEvent(BusinessOrdersUiEvent.OnRefresh)
     }
 
-    Column(
+    BusinessOrdersScreen(
+        state = uiState,
+        onEvent = viewModel::onEvent,
         modifier = modifier
+    )
+}
+
+/**
+ * SCREEN: only draws [state] and reports what the business does through [onEvent].
+ */
+@Composable
+fun BusinessOrdersScreen(
+    state: BusinessOrdersUiState,
+    onEvent: (BusinessOrdersUiEvent) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val filteredOrders = state.filteredOrders
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.errorMessage, state.successMessage) {
+        val message = state.errorMessage ?: state.successMessage
+        if (message != null) {
+            snackbarHostState.showSnackbar(message)
+            onEvent(BusinessOrdersUiEvent.OnDismissMessage)
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
@@ -40,14 +73,15 @@ fun BusinessOrdersScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            filters.forEach { filter ->
-                val isSelected = selectedFilter == filter
+            state.filters.forEach { filter ->
+                val isSelected = state.selectedFilter == filter
                 FilterChip(
                     selected = isSelected,
-                    onClick = { selectedFilter = filter },
+                    onClick = { onEvent(BusinessOrdersUiEvent.OnFilterSelected(filter)) },
                     label = { Text(filter, style = MaterialTheme.typography.labelMedium) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MaterialTheme.colorScheme.primary,
@@ -60,6 +94,20 @@ fun BusinessOrdersScreen(
             }
         }
 
+        if (state.isLoading) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+
+        if (filteredOrders.isEmpty() && !state.isLoading) {
+            Text(
+                text = if (state.selectedFilter == "All") "No shopping orders yet."
+                       else "No ${state.selectedFilter.lowercase()} orders.",
+                modifier = Modifier.padding(24.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
@@ -69,14 +117,20 @@ fun BusinessOrdersScreen(
                 BusinessOrderCard(
                     order = order,
                     onMarkShipped = {
-                        orderViewModel.updateOrderStatus(order.orderId, OrderStatus.SHIPPED)
+                        onEvent(BusinessOrdersUiEvent.OnMarkShipped(order.orderId))
                     },
                     onMarkCompleted = {
-                        orderViewModel.updateOrderStatus(order.orderId, OrderStatus.COMPLETED)
+                        onEvent(BusinessOrdersUiEvent.OnMarkCompleted(order.orderId))
                     }
                 )
             }
         }
+    }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
     }
 }
 

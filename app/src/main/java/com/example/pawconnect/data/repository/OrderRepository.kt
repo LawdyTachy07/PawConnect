@@ -17,16 +17,28 @@ data class CartLine(val productId: String, val quantity: Int)
 class OrderRepository {
     private val client = SupabaseClient.client
 
-    // 1. Checkout: create the ORDER, then one ORDER_ITEM per cart line.
-    //    The database copies unit_price from the product, checks the stock and
-    //    calculates subtotal + total_amount. If a line fails, the order is marked 'Cancelled'.
-    suspend fun placeOrder(cart: List<CartLine>): Result<OrderDto> = withContext(Dispatchers.IO) {
+    // 1. Checkout: create the ORDER (with the delivery details), then one ORDER_ITEM per cart line.
+    //    The database copies unit_price from the product, checks the stock, takes the units
+    //    out of stock and calculates subtotal + total_amount.
+    //    If a line fails (e.g. not enough stock), the order is marked 'Cancelled' (stock goes back).
+    suspend fun placeOrder(
+        cart: List<CartLine>,
+        recipientName: String,
+        recipientPhone: String,
+        deliveryAddress: String
+    ): Result<OrderDto> = withContext(Dispatchers.IO) {
         try {
             val uid = UserSession.requireUserId()
             if (cart.isEmpty()) throw IllegalStateException("Your cart is empty.")
 
+            val newOrder = OrderDto(
+                userId = uid,
+                recipientName = recipientName,
+                recipientPhone = recipientPhone,
+                deliveryAddress = deliveryAddress
+            )
             val order = client.from("orders")
-                .insert(OrderDto(userId = uid)) { select() }
+                .insert(newOrder) { select() }
                 .decodeSingle<OrderDto>()
             val orderId = order.orderId ?: throw IllegalStateException("Order could not be created.")
 
@@ -54,29 +66,7 @@ class OrderRepository {
         }
     }
 
-    suspend fun fetchOrderById(orderId: String): OrderDto? = withContext(Dispatchers.IO) {
-        try {
-            client.from("orders")
-                .select { filter { eq("order_id", orderId) } }
-                .decodeSingle<OrderDto>()
-        } catch (e: Exception) {
-            Log.e("OrderRepository", "fetchOrderById error for ID $orderId: ${e.message}", e)
-            null
-        }
-    }
-
-    suspend fun fetchOrderItems(orderId: String): List<OrderItemDto> = withContext(Dispatchers.IO) {
-        try {
-            client.from("order_items")
-                .select { filter { eq("order_id", orderId) } }
-                .decodeList<OrderItemDto>()
-        } catch (e: Exception) {
-            Log.e("OrderRepository", "fetchOrderItems error: ${e.message}", e)
-            emptyList()
-        }
-    }
-
-    // Orders of the logged-in user
+    // 2. Orders of the logged-in customer (newest first)
     suspend fun fetchCustomerOrders(): List<OrderDto> = withContext(Dispatchers.IO) {
         val currentUserId = UserSession.userId ?: return@withContext emptyList()
         try {
@@ -92,8 +82,8 @@ class OrderRepository {
         }
     }
 
-    // Orders that contain the logged-in business's products
-    // (the database only returns order items of this business's own products)
+    // 3. Orders that contain the logged-in business's products (newest first).
+    //    The database only returns this business's own order items.
     suspend fun fetchBusinessOrders(): List<OrderDto> = withContext(Dispatchers.IO) {
         if (UserSession.businessId == null) return@withContext emptyList()
         try {
@@ -116,7 +106,21 @@ class OrderRepository {
         }
     }
 
-    // 'Pending', 'Processing', 'Shipped', 'Completed' or 'Cancelled'
+    // 4. The items of several orders at once
+    //    (a customer gets all items; a business only gets the items of its own products)
+    suspend fun fetchOrderItems(orderIds: List<String>): List<OrderItemDto> = withContext(Dispatchers.IO) {
+        if (orderIds.isEmpty()) return@withContext emptyList()
+        try {
+            client.from("order_items")
+                .select { filter { isIn("order_id", orderIds) } }
+                .decodeList<OrderItemDto>()
+        } catch (e: Exception) {
+            Log.e("OrderRepository", "fetchOrderItems error: ${e.message}", e)
+            emptyList()
+        }
+    }
+
+    // 5. 'Pending', 'Processing', 'Shipped', 'Completed' or 'Cancelled'
     suspend fun updateOrderStatus(orderId: String, status: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             client.from("orders")
@@ -128,7 +132,7 @@ class OrderRepository {
         }
     }
 
-    // 'Unpaid', 'Paid' or 'Refunded'
+    // 6. 'Unpaid', 'Paid' or 'Refunded'
     suspend fun updatePaymentStatus(orderId: String, status: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             client.from("orders")
