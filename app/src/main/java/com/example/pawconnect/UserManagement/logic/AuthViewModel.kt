@@ -43,7 +43,6 @@ class AuthViewModel : ViewModel() {
             showError("Password is required.")
             return
         }
-        AccountValidator.password(password)?.let { showError(it); return }
 
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null, successMessage = null) }
@@ -125,10 +124,13 @@ class AuthViewModel : ViewModel() {
                     onSuccess(profile)
                 },
                 onFailure = { e ->
-                    val friendlyMsg = if (e.message?.contains("already registered", ignoreCase = true) == true) {
-                        "This email is already registered. Each email can only be used for one role (User or Partner)."
-                    } else {
-                        e.message ?: "Registration failed."
+                    val raw = e.message ?: "Registration failed."
+                    val friendlyMsg = when {
+                        raw.startsWith("PHONE_TAKEN:") -> raw.removePrefix("PHONE_TAKEN:").trim()
+                        raw.startsWith("EMAIL_TAKEN:") -> raw.removePrefix("EMAIL_TAKEN:").trim()
+                        raw.contains("already registered", ignoreCase = true) ->
+                            "This email is already registered. Each email can only be used for one role (User or Partner)."
+                        else -> raw
                     }
                     _uiState.update { it.copy(isLoading = false, errorMessage = friendlyMsg) }
                 }
@@ -175,6 +177,24 @@ class AuthViewModel : ViewModel() {
                 },
                 onFailure = { e ->
                     _uiState.update { it.copy(isLoading = false, errorMessage = e.message ?: "Failed to update profile.") }
+                }
+            )
+        }
+    }
+
+    fun deleteAccount(onDeleted: () -> Unit) {
+        val current = _uiState.value.currentUser ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, successMessage = null) }
+            repository.deleteAccount(current).fold(
+                onSuccess = {
+                    _uiState.update { AuthUiState() }
+                    onDeleted()
+                },
+                onFailure = { e ->
+                    _uiState.update {
+                        it.copy(isLoading = false, errorMessage = e.message ?: "Failed to delete account.")
+                    }
                 }
             )
         }

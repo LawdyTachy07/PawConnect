@@ -4,11 +4,18 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
-/**
- * Same rules as the data dictionary (and the Supabase checks), so mistakes are
- * shown in the app before anything is sent. Each function returns an error
- * message, or null when the value is valid.
- */
+data class PasswordRuleStatus(
+    val lengthValid: Boolean,      // 8 - 15 chars
+    val noSpaces: Boolean,         // No whitespace
+    val hasUppercase: Boolean,     // A-Z
+    val hasLowercase: Boolean,     // a-z
+    val hasDigit: Boolean,         // 0-9
+    val hasSpecial: Boolean        // !@#$%^&* etc.
+) {
+    val isAllValid: Boolean
+        get() = lengthValid && noSpaces && hasUppercase && hasLowercase && hasDigit && hasSpecial
+}
+
 object AccountValidator {
 
     val BUSINESS_TYPES = listOf("Shelter", "Pet Shop", "Veterinary Clinic", "Grooming Centre")
@@ -19,8 +26,23 @@ object AccountValidator {
     private val cityStateCountryFormat = Regex("^[A-Za-z .'-]+$")
     private val postCodeFormat = Regex("^[A-Za-z0-9 -]{4,10}$")
 
-    /** Removes spaces and dashes the user may type, e.g. "012-345 6789" -> "0123456789". */
     fun cleanPhone(phone: String): String = phone.trim().replace(" ", "").replace("-", "")
+
+    /** Normalizes Malaysian phone variants (e.g. 0123456789 / +60123456789 / 60123456789) for uniqueness checks. */
+    fun phoneVariants(phone: String): List<String> {
+        val cleaned = cleanPhone(phone)
+        val digits = cleaned.removePrefix("+")
+        val variants = mutableSetOf(cleaned, digits)
+        if (digits.startsWith("60") && digits.length >= 10) {
+            variants.add("0" + digits.removePrefix("60"))
+            variants.add("+$digits")
+        } else if (digits.startsWith("0") && digits.length >= 9) {
+            val withoutZero = digits.removePrefix("0")
+            variants.add("60$withoutZero")
+            variants.add("+60$withoutZero")
+        }
+        return variants.toList()
+    }
 
     fun email(value: String): String? = when {
         value.isBlank() -> "Email is required."
@@ -29,15 +51,36 @@ object AccountValidator {
         else -> null
     }
 
-    fun password(value: String): String? =
-        if (value.length < 6) "Password must be at least 6 characters." else null
+    fun evaluatePassword(value: String): PasswordRuleStatus {
+        return PasswordRuleStatus(
+            lengthValid = value.length in 8..15,
+            noSpaces = value.isNotEmpty() && !value.any { it.isWhitespace() },
+            hasUppercase = value.any { it.isUpperCase() },
+            hasLowercase = value.any { it.isLowerCase() },
+            hasDigit = value.any { it.isDigit() },
+            hasSpecial = value.any { !it.isLetterOrDigit() && !it.isWhitespace() }
+        )
+    }
+
+    fun password(value: String): String? {
+        if (value.isEmpty()) return "Password is required."
+        if (value.any { it.isWhitespace() }) return "Password cannot contain spaces."
+        if (value.length !in 8..15) return "Password must be 8 to 15 characters long."
+        if (!value.any { it.isUpperCase() }) return "Password must include at least 1 uppercase letter (A-Z)."
+        if (!value.any { it.isLowerCase() }) return "Password must include at least 1 lowercase letter (a-z)."
+        if (!value.any { it.isDigit() }) return "Password must include at least 1 number (0-9)."
+        if (!value.any { !it.isLetterOrDigit() && !it.isWhitespace() }) {
+            return "Password must include at least 1 special character (e.g. @, #, !, $)."
+        }
+        return null
+    }
 
     fun phone(value: String): String? {
         val cleaned = cleanPhone(value)
         return when {
             cleaned.isEmpty() -> "Phone number is required."
             !phoneFormat.matches(cleaned) -> "Phone number can only contain digits (and an optional + at the start)."
-            cleaned.length !in 9..15 -> "Phone number must be 9 to 15 characters, e.g. 0123456789."
+            cleaned.length !in 9..15 -> "Phone number must be 9 to 15 digits, e.g. 0123456789."
             else -> null
         }
     }
@@ -52,11 +95,6 @@ object AccountValidator {
         }
     }
 
-    /**
-     * Date of birth in YYYY-MM-DD:
-     * - Min Date: cannot be earlier than 120 years ago (e.g., 1906-12-01 in 2026), blocking invalid dates like 0001-12-01.
-     * - Max Date: cannot be after today (<= Today) and user must be at least 18 years old.
-     */
     fun dateOfBirth(value: String): String? {
         val text = value.trim()
         if (text.isEmpty()) return "Date of birth is required."
@@ -70,31 +108,18 @@ object AccountValidator {
 
         val birth = Calendar.getInstance().apply {
             time = date
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }
         val today = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }
-        val minDate = Calendar.getInstance().apply {
-            time = today.time
-            add(Calendar.YEAR, -120)
-        }
-        val adultFrom = Calendar.getInstance().apply {
-            time = today.time
-            add(Calendar.YEAR, -18)
-        }
+        val minDate = Calendar.getInstance().apply { time = today.time; add(Calendar.YEAR, -120) }
+        val adultFrom = Calendar.getInstance().apply { time = today.time; add(Calendar.YEAR, -18) }
 
         return when {
-            birth.before(minDate) -> {
-                val minYear = minDate.get(Calendar.YEAR)
-                "Date of birth cannot be earlier than $minYear (more than 120 years ago)."
-            }
+            birth.before(minDate) -> "Date of birth cannot be earlier than ${minDate.get(Calendar.YEAR)}."
             birth.after(today) -> "Date of birth cannot be in the future."
             birth.after(adultFrom) -> "You must be at least 18 years old to register."
             else -> null
@@ -150,7 +175,6 @@ object AccountValidator {
         }
     }
 
-    /** Validates all 5 structured address parts and returns the first error message, or null if valid. */
     fun structuredAddress(
         line1: String,
         city: String,
@@ -159,13 +183,12 @@ object AccountValidator {
         country: String
     ): String? = listOfNotNull(
         addressLine1(line1),
+        postCode(postCode),
         city(city),
         state(state),
-        postCode(postCode),
         country(country)
     ).firstOrNull()
 
-    /** Combines structured address fields into a single formatted string for database storage. */
     fun formatFullAddress(
         line1: String,
         city: String,

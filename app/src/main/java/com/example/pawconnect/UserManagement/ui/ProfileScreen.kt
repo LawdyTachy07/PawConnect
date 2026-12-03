@@ -226,7 +226,8 @@ fun ProfileScreen(
             onBack = {
                 authViewModel.clearMessages()
                 currentSubPage = ProfileSubPage.HUB
-            }
+            },
+            onAccountDeleted = onLoggedOut
         )
 
         ProfileSubPage.WALLET -> WalletScreen(

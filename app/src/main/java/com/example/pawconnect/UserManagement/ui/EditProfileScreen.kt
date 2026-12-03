@@ -54,7 +54,8 @@ private fun parseSavedAddress(raw: String?): ParsedAddress {
 @Composable
 fun EditProfileScreen(
     authViewModel: AuthViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onAccountDeleted: () -> Unit = {}
 ) {
     val uiState by authViewModel.uiState.collectAsState()
     val user = uiState.currentUser ?: return
@@ -73,6 +74,7 @@ fun EditProfileScreen(
     var businessDescription by remember(user) { mutableStateOf(user.businessDescription ?: "") }
     var typeMenuExpanded by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -296,8 +298,49 @@ fun EditProfileScreen(
                 ) {
                     Text("Save Changes", fontWeight = FontWeight.Bold, color = PawConnectColors.White)
                 }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = PawConnectColors.Border)
+
+                // Delete Account (Module 1 CRUD - Delete)
+                OutlinedButton(
+                    onClick = { showDeleteDialog = true },
+                    enabled = !uiState.isLoading,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, PawConnectColors.Error),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = PawConnectColors.Error),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Text("Delete Account", fontWeight = FontWeight.Bold)
+                }
             }
         }
+    }
+
+    if (showDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            title = { Text("Delete Account?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("This will permanently delete your PawConnect profile and account data. This action cannot be undone.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteDialog = false
+                        authViewModel.deleteAccount(onDeleted = onAccountDeleted)
+                    }
+                ) {
+                    Text("Delete Permanently", color = PawConnectColors.Error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 
