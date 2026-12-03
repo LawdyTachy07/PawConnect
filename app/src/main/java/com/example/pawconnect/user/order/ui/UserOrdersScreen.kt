@@ -238,11 +238,19 @@ private fun UserOrderCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Total: RM %.2f".format(order.subtotal),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Column {
+                    // FR 6.2: delivery fee is part of the total the customer paid
+                    Text(
+                        text = if (order.deliveryFee == 0.0) "Delivery: FREE" else "Delivery: RM %.2f".format(order.deliveryFee),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "Total: RM %.2f".format(order.totalPaid),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
 
                 if (order.canCancel) {
                     OutlinedButton(

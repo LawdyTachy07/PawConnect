@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.*
+import com.example.pawconnect.user.order.logic.DeliveryFee
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -243,6 +244,33 @@ fun UserCartScreen(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
+                    // FR 6.2: RM 5.00 delivery, free when the items cost RM 100 or more
+                    val deliveryFee = DeliveryFee.forSubtotal(subtotal)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Delivery Fee")
+
+                        Text(
+                            text = if (deliveryFee == 0.0) "FREE" else "RM %.2f".format(deliveryFee),
+                            fontWeight = if (deliveryFee == 0.0) FontWeight.Bold else FontWeight.Normal,
+                            color = if (deliveryFee == 0.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    val toFreeDelivery = DeliveryFee.amountToFreeDelivery(subtotal)
+                    if (toFreeDelivery > 0.0) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Add RM %.2f more for free delivery.".format(toFreeDelivery),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
                     HorizontalDivider()
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -258,7 +286,7 @@ fun UserCartScreen(
                         )
 
                         Text(
-                            text = "RM %.2f".format(subtotal),
+                            text = "RM %.2f".format(subtotal + deliveryFee),
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
                             color = MaterialTheme.colorScheme.primary

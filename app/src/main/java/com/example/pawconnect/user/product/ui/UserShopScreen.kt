@@ -279,7 +279,7 @@ private fun UserShopContent(
                         )
                         Text(
                             text = if (activeOrderCount > 0) "$activeOrderCount active order(s) · track or cancel"
-                                   else "Track, view or cancel your orders",
+                            else "Track, view or cancel your orders",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
                         )
@@ -310,6 +310,22 @@ private fun UserShopContent(
                         selected = state.selectedCategory == category,
                         onClick = { onEvent(UserShopUiEvent.OnCategorySelected(category)) },
                         label = { Text(text = category, maxLines = 1) }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // FR 5.3: sort by price
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                state.priceSorts.forEach { sort ->
+                    FilterChip(
+                        selected = state.selectedPriceSort == sort,
+                        onClick = { onEvent(UserShopUiEvent.OnPriceSortSelected(sort)) },
+                        label = { Text(text = sort, maxLines = 1) }
                     )
                 }
             }
