@@ -28,12 +28,11 @@ object PetLocationData {
     )
 
     val breedPresets = listOf(
-        "Dog - Mixed Breed",
-        "Cat - Domestic Shorthair",
+        "Dog",
+        "Cat",
         "Rabbit",
-        "Hamster",
         "Bird",
-        "Turtle / Tortoise",
+        "Hamster",
         "Other"
     )
 }

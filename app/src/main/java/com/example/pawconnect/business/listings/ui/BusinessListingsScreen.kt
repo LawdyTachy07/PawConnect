@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,15 +37,21 @@ import com.example.pawconnect.user.adopt.logic.LifestyleCompatibilityMatcher
 /**
  * Business Pet Listing & Adoption Requests Management Screen with rotation state persistence.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BusinessListingsScreen(
     modifier: Modifier = Modifier,
     viewModel: BusinessListingsViewModel = viewModel(),
     onEditorOpenChange: (Boolean) -> Unit = {}
 ) {
+    val context = LocalContext.current
+
     val petListings by viewModel.petListings.collectAsState()
     val applications by viewModel.incomingApplications.collectAsState()
+
+    LaunchedEffect(Unit) {
+        viewModel.manualRefresh(context)
+    }
 
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
     var showAddEditScreen by rememberSaveable { mutableStateOf(false) }
@@ -94,8 +101,6 @@ fun BusinessListingsScreen(
         }
         list.sortedByDescending { it.matchScore }
     }
-
-    val context = androidx.compose.ui.platform.LocalContext.current
 
     // Full screen Add / Edit Pet Listing mode
     if (showAddEditScreen) {
@@ -348,7 +353,7 @@ fun BusinessListingsScreen(
         AlertDialog(
             onDismissRequest = { petToDelete = null },
             title = { Text("Delete Pet Listing?", fontWeight = FontWeight.Bold) },
-            text = { Text("Are you sure you want to remove ${petToDelete!!.name} from your catalogue? This action cannot be undone.") },
+            text = { Text("Are you sure you want to remove ${petToDelete!!.name} from your catalogue? Active applications for this pet will be cleaned up.") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -425,22 +430,60 @@ fun BusinessListingsScreen(
         )
     }
 
-    // Modal 5: Reject Application Confirmation Dialog
+    // Modal 5: Reject Application Confirmation Dialog with Quick-Select Reason Chips & Custom Notes Input
     if (applicationToReject != null) {
         val app = applicationToReject!!
+        var selectedReasonChip by remember { mutableStateOf("Location too far for self-pickup") }
+        var customReasonText by remember { mutableStateOf("") }
+        val chipOptions = listOf("Location too far for self-pickup", "Living space unsuitable", "Pet already reserved")
+
+        val combinedReason = remember(selectedReasonChip, customReasonText) {
+            if (customReasonText.isNotBlank()) "$selectedReasonChip - $customReasonText" else selectedReasonChip
+        }
+        val isReasonValid = combinedReason.length >= 5
 
         AlertDialog(
             onDismissRequest = { applicationToReject = null },
-            title = { Text("Confirm Rejection", fontWeight = FontWeight.Bold) },
+            title = { Text("Confirm Rejection & Reason", fontWeight = FontWeight.Bold) },
             text = {
-                Text("Are you sure you want to reject ${app.applicantName}'s application? The applicant will be notified.")
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Select a quick rejection reason and add optional details for ${app.applicantName}:",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        chipOptions.forEach { reasonChip ->
+                            FilterChip(
+                                selected = selectedReasonChip == reasonChip,
+                                onClick = { selectedReasonChip = reasonChip },
+                                label = { Text(reasonChip, style = MaterialTheme.typography.labelSmall) },
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = customReasonText,
+                        onValueChange = { customReasonText = it },
+                        label = { Text("Additional Rejection Notes") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                        maxLines = 4,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.rejectApplication(app.id)
+                        viewModel.rejectApplication(app.id, combinedReason)
                         applicationToReject = null
                     },
+                    enabled = isReasonValid,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
                     Text("Reject Application")
@@ -673,7 +716,7 @@ private fun AdoptionRequestCard(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "• Housing: ${application.housingType}\n• Free Hours: ${application.dailyFreeHours} hrs/day\n• Experience: ${if (application.hasExperience) "Yes" else "First-time owner"}",
+                text = "• Contact: ${application.contactNo}\n• Housing: ${application.housingType}\n• Free Hours: ${application.dailyFreeHours} hrs/day\n• Experience: ${if (application.hasExperience) "Yes" else "First-time owner"}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -759,7 +802,7 @@ private fun AdoptionRequestCard(
 }
 
 /**
- * Applicant Detail Modal Sheet
+ * Enriched Applicant Detail Modal Sheet displaying Full Cloud Profile Details
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -842,8 +885,15 @@ private fun ApplicantDetailModalSheet(
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(text = "Living Details:", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(text = "Applicant Cloud Profile Details:", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    Text(text = "• Contact Number: ${application.contactNo}", style = MaterialTheme.typography.bodyMedium)
+                    if (application.applicantEmail.isNotBlank()) {
+                        Text(text = "• Email: ${application.applicantEmail}", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (application.applicantAddress.isNotBlank()) {
+                        Text(text = "• Address: ${application.applicantAddress}", style = MaterialTheme.typography.bodyMedium)
+                    }
                     Text(text = "• Housing Type: ${application.housingType}", style = MaterialTheme.typography.bodyMedium)
                     Text(text = "• Daily Free Hours: ${application.dailyFreeHours} hours/day", style = MaterialTheme.typography.bodyMedium)
                     Text(text = "• Prior Experience: ${if (application.hasExperience) "Yes" else "First-time pet owner"}", style = MaterialTheme.typography.bodyMedium)
@@ -852,7 +902,7 @@ private fun ApplicantDetailModalSheet(
 
             if (application.notes.isNotBlank()) {
                 Column {
-                    Text(text = "Applicant Message / Notes:", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    Text(text = "Applicant Message / Adoption Reason:", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "\"${application.notes}\"",

@@ -45,6 +45,20 @@ class PetRepository {
         }
     }
 
+    suspend fun fetchPetsByIds(petIds: List<String>): List<PetDto> = withContext(Dispatchers.IO) {
+        if (petIds.isEmpty()) return@withContext emptyList()
+        try {
+            client.from("pets")
+                .select {
+                    filter { isIn("pet_id", petIds) }
+                }
+                .decodeList<PetDto>()
+        } catch (e: Exception) {
+            Log.e("PetRepository", "fetchPetsByIds error: ${e.message}", e)
+            emptyList()
+        }
+    }
+
     // All pets of the logged-in business (any status)
     suspend fun fetchMyPets(businessId: String? = UserSession.businessId): List<PetDto> =
         withContext(Dispatchers.IO) {

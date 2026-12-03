@@ -74,4 +74,15 @@ class BusinessRepository {
             null
         }
     }
+
+    suspend fun fetchAccountById(accountId: String): com.example.pawconnect.data.remote.dto.AccountDto? = withContext(Dispatchers.IO) {
+        try {
+            client.from("accounts")
+                .select { filter { eq("account_id", accountId) } }
+                .decodeSingle<com.example.pawconnect.data.remote.dto.AccountDto>()
+        } catch (e: Exception) {
+            Log.e("BusinessRepository", "fetchAccountById error for $accountId: ${e.message}", e)
+            null
+        }
+    }
 }

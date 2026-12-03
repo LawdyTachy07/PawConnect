@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.pawconnect.business.listings.data.PetPrefs
 import com.example.pawconnect.data.remote.UserSession
 import com.example.pawconnect.data.remote.dto.AdoptionApplicationDto
 import com.example.pawconnect.data.remote.dto.PetDto
@@ -51,7 +52,7 @@ class BusinessListingsViewModel(
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
     init {
-        refresh()
+        manualRefresh()
     }
 
     private suspend fun resolveBusinessId(): String? {
@@ -71,27 +72,29 @@ class BusinessListingsViewModel(
         return null
     }
 
-    fun refresh() {
+    fun silentRefresh(context: Context? = null) {
         viewModelScope.launch {
-            _isLoading.value = true
-            _isRefreshing.value = true
             try {
-                val bId = resolveBusinessId() ?: UserSession.businessId ?: "B0001"
+                val bId = resolveBusinessId() ?: UserSession.businessId ?: return@launch
+                val busDto = businessRepository.fetchBusinessById(bId)
+                val busAddress = busDto?.businessAddress ?: "Malaysia"
 
                 // Load My Pets
                 val petDtos = petRepository.fetchMyPets(bId)
                 _rawPetDtos.value = petDtos
-                val mappedPets = petDtos.map { it.toUIModel() }
+                val mappedPets = petDtos.map { it.toUIModel(busAddress, context) }
                 _petListings.value = mappedPets
 
                 // Load Incoming Applications
                 val appDtos = adoptionRepository.fetchBusinessApplications(bId)
                 _rawApplicationDtos.value = appDtos
 
-                // Fetch applicant preferences and compute match score dynamically for each application
+                // Fetch applicant preferences & cloud user profile details
                 val mappedApps = appDtos.map { dto ->
                     val pet = mappedPets.find { it.id == dto.petId }
                     val pref = preferenceRepository.fetchPreferenceByUserId(dto.userId)
+                    val userDto = businessRepository.fetchUserById(dto.userId)
+                    val accDto = if (userDto?.accountId != null) businessRepository.fetchAccountById(userDto.accountId) else null
 
                     val adopterProfile = if (pref != null) {
                         val housing = pref.preferredAnimalType ?: dto.housingType
@@ -118,17 +121,87 @@ class BusinessListingsViewModel(
                         85
                     }
 
-                    dto.toUIModel(score, adopterProfile)
+                    val email = accDto?.email ?: ""
+                    val addr = userDto?.address ?: ""
+
+                    dto.toUIModel(score, adopterProfile, email, addr)
                 }
                 _incomingApplications.value = mappedApps
             } catch (e: Exception) {
-                Log.e("BusinessListingsVM", "refresh error: ${e.message}", e)
+                Log.e("BusinessListingsVM", "silentRefresh error: ${e.message}", e)
+            }
+        }
+    }
+
+    fun manualRefresh(context: Context? = null) {
+        viewModelScope.launch {
+            _isLoading.value = true
+            _isRefreshing.value = true
+            try {
+                val bId = resolveBusinessId() ?: UserSession.businessId ?: return@launch
+                val busDto = businessRepository.fetchBusinessById(bId)
+                val busAddress = busDto?.businessAddress ?: "Malaysia"
+
+                // Load My Pets
+                val petDtos = petRepository.fetchMyPets(bId)
+                _rawPetDtos.value = petDtos
+                val mappedPets = petDtos.map { it.toUIModel(busAddress, context) }
+                _petListings.value = mappedPets
+
+                // Load Incoming Applications
+                val appDtos = adoptionRepository.fetchBusinessApplications(bId)
+                _rawApplicationDtos.value = appDtos
+
+                // Fetch applicant preferences & cloud user profile details
+                val mappedApps = appDtos.map { dto ->
+                    val pet = mappedPets.find { it.id == dto.petId }
+                    val pref = preferenceRepository.fetchPreferenceByUserId(dto.userId)
+                    val userDto = businessRepository.fetchUserById(dto.userId)
+                    val accDto = if (userDto?.accountId != null) businessRepository.fetchAccountById(userDto.accountId) else null
+
+                    val adopterProfile = if (pref != null) {
+                        val housing = pref.preferredAnimalType ?: dto.housingType
+                        val freeHours = pref.minAge?.toInt() ?: 1
+                        val exp = pref.preferredBreed?.contains("true") == true
+                        AdopterProfile(
+                            housingType = housing,
+                            dailyFreeHours = freeHours,
+                            hasExperience = exp,
+                            hasCompletedQuiz = true
+                        )
+                    } else {
+                        AdopterProfile(
+                            housingType = dto.housingType,
+                            dailyFreeHours = 1,
+                            hasExperience = false,
+                            hasCompletedQuiz = false
+                        )
+                    }
+
+                    val score = if (pet != null) {
+                        LifestyleCompatibilityMatcher.calculateMatchScore(adopterProfile, pet)
+                    } else {
+                        85
+                    }
+
+                    val email = accDto?.email ?: ""
+                    val addr = userDto?.address ?: ""
+
+                    dto.toUIModel(score, adopterProfile, email, addr)
+                }
+                _incomingApplications.value = mappedApps
+            } catch (e: Exception) {
+                Log.e("BusinessListingsVM", "manualRefresh error: ${e.message}", e)
                 _errorMessage.value = e.message
             } finally {
                 _isLoading.value = false
                 _isRefreshing.value = false
             }
         }
+    }
+
+    fun refresh() {
+        manualRefresh()
     }
 
     fun savePetFromUI(pet: Pet, context: Context, onResult: (Result<Unit>) -> Unit) {
@@ -144,6 +217,14 @@ class BusinessListingsViewModel(
                 }
 
                 var finalImageUrl = pet.imageUrl
+
+                // Require photo when adding a new pet
+                if (pet.id.isBlank() && finalImageUrl.isBlank()) {
+                    val photoErr = "Pet photo is required."
+                    _errorMessage.value = photoErr
+                    onResult(Result.failure(Exception(photoErr)))
+                    return@launch
+                }
 
                 // Upload image if it is a local content:// or file:// URI
                 if (finalImageUrl.startsWith("content://") || finalImageUrl.startsWith("file://")) {
@@ -200,7 +281,7 @@ class BusinessListingsViewModel(
                 }
 
                 if (result.isSuccess) {
-                    refresh()
+                    manualRefresh(context)
                     onResult(Result.success(Unit))
                 } else {
                     val saveErr = result.exceptionOrNull()?.message ?: "Failed to save pet listing to Supabase database."
@@ -219,55 +300,102 @@ class BusinessListingsViewModel(
     }
 
     fun addPet(pet: Pet) {
-        refresh()
+        manualRefresh()
     }
 
     fun updatePet(pet: Pet) {
-        refresh()
+        manualRefresh()
     }
 
     fun deletePet(petId: String) {
         viewModelScope.launch {
             _isLoading.value = true
-            val result = petRepository.deletePet(petId)
-            if (result.isSuccess) {
-                refresh()
-            } else {
-                _errorMessage.value = result.exceptionOrNull()?.message
+            try {
+                // Automatically clean up / withdraw active applications for this pet
+                val petApps = _rawApplicationDtos.value.filter { it.petId == petId }
+                for (app in petApps) {
+                    if (app.applicationId != null) {
+                        adoptionRepository.withdrawApplication(app.applicationId)
+                    }
+                }
+
+                val result = petRepository.deletePet(petId)
+                if (result.isSuccess) {
+                    manualRefresh()
+                } else {
+                    _errorMessage.value = result.exceptionOrNull()?.message ?: "Failed to delete pet."
+                }
+            } catch (e: Exception) {
+                Log.e("BusinessListingsVM", "deletePet error: ${e.message}", e)
+                _errorMessage.value = e.message
+            } finally {
+                _isLoading.value = false
             }
-            _isLoading.value = false
         }
     }
 
     fun approveApplication(applicationId: String) {
         viewModelScope.launch {
             _isLoading.value = true
-            val dto = _rawApplicationDtos.value.find { it.applicationId == applicationId }
-            if (dto != null) {
-                val result = adoptionRepository.reviewApplication(dto, approve = true)
-                if (result.isSuccess) {
-                    refresh()
-                } else {
-                    _errorMessage.value = result.exceptionOrNull()?.message
+            try {
+                val appDto = _rawApplicationDtos.value.find { it.applicationId == applicationId }
+                if (appDto != null) {
+                    // 1. Approve selected application
+                    val reviewRes = adoptionRepository.reviewApplication(appDto, approve = true)
+
+                    if (reviewRes.isSuccess) {
+                        // 2. Automatically update corresponding pet in Supabase "pets" to "Adopted"
+                        val petDto = _rawPetDtos.value.find { it.petId == appDto.petId }
+                        if (petDto != null) {
+                            petRepository.updatePet(petDto.copy(adoptionStatus = "Adopted"))
+                        }
+
+                        // 3. Automatically reject competing pending applications for the same pet
+                        val competingApps = _rawApplicationDtos.value.filter {
+                            it.petId == appDto.petId && it.applicationId != applicationId && (it.applicationStatus == "Pending" || it.applicationStatus == null)
+                        }
+                        for (competing in competingApps) {
+                            val rejectedDto = competing.copy(
+                                adoptionReason = "Another applicant has been selected for this pet."
+                            )
+                            adoptionRepository.reviewApplication(rejectedDto, approve = false)
+                        }
+
+                        manualRefresh()
+                    } else {
+                        _errorMessage.value = reviewRes.exceptionOrNull()?.message ?: "Failed to approve application."
+                    }
                 }
+            } catch (e: Exception) {
+                Log.e("BusinessListingsVM", "approveApplication error: ${e.message}", e)
+                _errorMessage.value = e.message
+            } finally {
+                _isLoading.value = false
             }
-            _isLoading.value = false
         }
     }
 
-    fun rejectApplication(applicationId: String) {
+    fun rejectApplication(applicationId: String, reason: String = "") {
         viewModelScope.launch {
             _isLoading.value = true
-            val dto = _rawApplicationDtos.value.find { it.applicationId == applicationId }
-            if (dto != null) {
-                val result = adoptionRepository.reviewApplication(dto, approve = false)
-                if (result.isSuccess) {
-                    refresh()
-                } else {
-                    _errorMessage.value = result.exceptionOrNull()?.message
+            try {
+                val dto = _rawApplicationDtos.value.find { it.applicationId == applicationId }
+                if (dto != null) {
+                    val updatedReason = if (reason.isNotBlank()) reason else dto.adoptionReason
+                    val updatedDto = dto.copy(adoptionReason = updatedReason)
+                    val result = adoptionRepository.reviewApplication(updatedDto, approve = false)
+                    if (result.isSuccess) {
+                        manualRefresh()
+                    } else {
+                        _errorMessage.value = result.exceptionOrNull()?.message ?: "Failed to reject application."
+                    }
                 }
+            } catch (e: Exception) {
+                Log.e("BusinessListingsVM", "rejectApplication error: ${e.message}", e)
+                _errorMessage.value = e.message
+            } finally {
+                _isLoading.value = false
             }
-            _isLoading.value = false
         }
     }
 
@@ -276,7 +404,7 @@ class BusinessListingsViewModel(
             _isLoading.value = true
             val result = adoptionRepository.withdrawApplication(applicationId)
             if (result.isSuccess) {
-                refresh()
+                manualRefresh()
             } else {
                 _errorMessage.value = result.exceptionOrNull()?.message
             }
@@ -284,7 +412,22 @@ class BusinessListingsViewModel(
         }
     }
 
-    private fun PetDto.toUIModel(): Pet {
+    private fun PetDto.toUIModel(businessAddress: String = "Malaysia", context: Context? = null): Pet {
+        val pId = petId ?: petName.lowercase()
+        val defaultHealth = "$healthStatus • $vaccinationStatus"
+        val savedHealth = if (context != null) PetPrefs.getHealthStatus(context, pId, defaultHealth) else defaultHealth
+        val savedSpace = if (context != null) PetPrefs.getIdealSpace(context, pId, when (size) {
+            "Small" -> "Apartment"
+            "Large" -> "House with Yard"
+            else -> "Apartment"
+        }) else when (size) {
+            "Small" -> "Apartment"
+            "Large" -> "House with Yard"
+            else -> "Apartment"
+        }
+        val savedActivity = if (context != null) PetPrefs.getActivityLevel(context, pId, "Medium") else "Medium"
+        val savedDesc = if (context != null) PetPrefs.getDescription(context, pId, description ?: "") else (description ?: "")
+
         return Pet(
             id = petId ?: "",
             businessId = businessId,
@@ -292,23 +435,21 @@ class BusinessListingsViewModel(
             breed = breed ?: animalType,
             age = age.toInt(),
             gender = gender,
-            healthStatus = "$healthStatus • $vaccinationStatus",
+            healthStatus = savedHealth,
             status = adoptionStatus ?: "Available",
             imageUrl = imageUrl ?: "",
-            idealSpace = when (size) {
-                "Small" -> "Apartment"
-                "Large" -> "House with Yard"
-                else -> "Apartment"
-            },
-            activityLevel = "Medium",
-            location = "Malaysia",
-            description = description ?: ""
+            idealSpace = savedSpace,
+            activityLevel = savedActivity,
+            location = businessAddress,
+            description = savedDesc
         )
     }
 
     private fun AdoptionApplicationDto.toUIModel(
         matchScore: Int,
-        adopterProfile: AdopterProfile
+        adopterProfile: AdopterProfile,
+        applicantEmail: String = "",
+        applicantAddress: String = ""
     ): AdoptionApplication {
         return AdoptionApplication(
             id = applicationId ?: "",
@@ -316,6 +457,8 @@ class BusinessListingsViewModel(
             userId = userId,
             applicantName = applicantName,
             contactNo = contactNo,
+            applicantEmail = applicantEmail,
+            applicantAddress = applicantAddress,
             housingType = adopterProfile.housingType,
             dailyFreeHours = adopterProfile.dailyFreeHours,
             hasExperience = adopterProfile.hasExperience,

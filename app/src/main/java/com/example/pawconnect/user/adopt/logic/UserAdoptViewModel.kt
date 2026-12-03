@@ -48,6 +48,9 @@ class UserAdoptViewModel(
     private val _pets = MutableStateFlow<List<Pet>>(emptyList())
     val pets: StateFlow<List<Pet>> = _pets.asStateFlow()
 
+    private val _allReferencedPets = MutableStateFlow<List<Pet>>(emptyList())
+    val allReferencedPets: StateFlow<List<Pet>> = _allReferencedPets.asStateFlow()
+
     private val _rawPetDtos = MutableStateFlow<List<PetDto>>(emptyList())
 
     private val _applications = MutableStateFlow<List<AdoptionApplication>>(emptyList())
@@ -68,7 +71,7 @@ class UserAdoptViewModel(
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
     init {
-        refresh()
+        manualRefresh()
         loadUserPreferences()
     }
 
@@ -116,15 +119,38 @@ class UserAdoptViewModel(
             try {
                 resolveUserId()
 
-                // Fetch Available Pets silently
-                val petDtos = petRepository.fetchAvailablePets()
-                _rawPetDtos.value = petDtos
-                val mappedPets = petDtos.map { it.toUIModel() }
-                _pets.value = mappedPets
+                val businesses = businessRepository.fetchBusinesses()
+                val businessMap = businesses.associateBy { it.businessId }
 
-                // Fetch User's Applications silently
+                // Fetch Available Pets
+                val availablePetDtos = petRepository.fetchAvailablePets()
+
+                // Fetch User's Applications
                 val appDtos = adoptionRepository.fetchMyApplications()
                 _rawApplicationDtos.value = appDtos
+
+                // Fetch missing pets referenced by applications
+                val availablePetIds = availablePetDtos.mapNotNull { it.petId }.toSet()
+                val appPetIds = appDtos.map { it.petId }.distinct()
+                val missingPetIds = appPetIds.filter { !availablePetIds.contains(it) }
+
+                val missingPetDtos = if (missingPetIds.isNotEmpty()) {
+                    petRepository.fetchPetsByIds(missingPetIds)
+                } else emptyList()
+
+                val allPetDtos = availablePetDtos + missingPetDtos
+                _rawPetDtos.value = allPetDtos
+
+                val mappedPets = allPetDtos.map { dto ->
+                    val bDto = businessMap[dto.businessId]
+                    val sName = bDto?.businessName ?: "PawConnect Shelter"
+                    val sAddress = bDto?.businessAddress ?: "Kuala Lumpur, Malaysia"
+                    val displayLoc = "$sName • $sAddress"
+                    dto.toUIModel(shelterName = sName, shelterAddress = sAddress, location = displayLoc)
+                }
+                _allReferencedPets.value = mappedPets
+                _pets.value = mappedPets.filter { it.status.equals("Available", ignoreCase = true) }
+
                 val mappedApps = appDtos.map { dto ->
                     val pet = mappedPets.find { it.id == dto.petId }
                     val score = if (pet != null) LifestyleCompatibilityMatcher.calculateMatchScore(_adopterProfile.value, pet) else 85
@@ -137,22 +163,45 @@ class UserAdoptViewModel(
         }
     }
 
-    fun refresh() {
+    fun manualRefresh() {
         viewModelScope.launch {
             _isLoading.value = true
             _isRefreshing.value = true
             try {
                 resolveUserId()
 
+                val businesses = businessRepository.fetchBusinesses()
+                val businessMap = businesses.associateBy { it.businessId }
+
                 // Fetch Available Pets
-                val petDtos = petRepository.fetchAvailablePets()
-                _rawPetDtos.value = petDtos
-                val mappedPets = petDtos.map { it.toUIModel() }
-                _pets.value = mappedPets
+                val availablePetDtos = petRepository.fetchAvailablePets()
 
                 // Fetch User's Applications
                 val appDtos = adoptionRepository.fetchMyApplications()
                 _rawApplicationDtos.value = appDtos
+
+                // Fetch missing pets referenced by applications
+                val availablePetIds = availablePetDtos.mapNotNull { it.petId }.toSet()
+                val appPetIds = appDtos.map { it.petId }.distinct()
+                val missingPetIds = appPetIds.filter { !availablePetIds.contains(it) }
+
+                val missingPetDtos = if (missingPetIds.isNotEmpty()) {
+                    petRepository.fetchPetsByIds(missingPetIds)
+                } else emptyList()
+
+                val allPetDtos = availablePetDtos + missingPetDtos
+                _rawPetDtos.value = allPetDtos
+
+                val mappedPets = allPetDtos.map { dto ->
+                    val bDto = businessMap[dto.businessId]
+                    val sName = bDto?.businessName ?: "PawConnect Shelter"
+                    val sAddress = bDto?.businessAddress ?: "Kuala Lumpur, Malaysia"
+                    val displayLoc = "$sName • $sAddress"
+                    dto.toUIModel(shelterName = sName, shelterAddress = sAddress, location = displayLoc)
+                }
+                _allReferencedPets.value = mappedPets
+                _pets.value = mappedPets.filter { it.status.equals("Available", ignoreCase = true) }
+
                 val mappedApps = appDtos.map { dto ->
                     val pet = mappedPets.find { it.id == dto.petId }
                     val score = if (pet != null) LifestyleCompatibilityMatcher.calculateMatchScore(_adopterProfile.value, pet) else 85
@@ -160,12 +209,16 @@ class UserAdoptViewModel(
                 }
                 _applications.value = mappedApps
             } catch (e: Exception) {
-                Log.e("UserAdoptVM", "refresh error: ${e.message}", e)
+                Log.e("UserAdoptVM", "manualRefresh error: ${e.message}", e)
             } finally {
                 _isLoading.value = false
                 _isRefreshing.value = false
             }
         }
+    }
+
+    fun refresh() {
+        manualRefresh()
     }
 
     fun setSearchQuery(query: String) {
@@ -256,7 +309,7 @@ class UserAdoptViewModel(
 
                 val result = adoptionRepository.submitApplication(dto)
                 if (result.isSuccess) {
-                    refresh()
+                    manualRefresh()
                     onResult(Result.success(Unit))
                 } else {
                     val errMsg = result.exceptionOrNull()?.message ?: "Failed to submit adoption application."
@@ -295,7 +348,7 @@ class UserAdoptViewModel(
                 )
                 val result = adoptionRepository.updateApplication(updatedDto)
                 if (result.isSuccess) {
-                    refresh()
+                    manualRefresh()
                     onResult(Result.success(Unit))
                 } else {
                     val errMsg = result.exceptionOrNull()?.message ?: "Failed to update application."
@@ -317,7 +370,7 @@ class UserAdoptViewModel(
             try {
                 val result = adoptionRepository.withdrawApplication(applicationId)
                 if (result.isSuccess) {
-                    refresh()
+                    manualRefresh()
                     onResult(Result.success(Unit))
                 } else {
                     val errMsg = result.exceptionOrNull()?.message ?: "Failed to withdraw application."
@@ -348,7 +401,9 @@ class UserAdoptViewModel(
             val matchesSearch = query.isEmpty() ||
                     pet.name.lowercase().contains(query) ||
                     pet.breed.lowercase().contains(query) ||
-                    pet.location.lowercase().contains(query)
+                    pet.location.lowercase().contains(query) ||
+                    pet.shelterName.lowercase().contains(query) ||
+                    pet.shelterAddress.lowercase().contains(query)
 
             val breedLower = pet.breed.lowercase()
             val isDog = breedLower.contains("dog") || breedLower.contains("retriever") || breedLower.contains("bulldog")
@@ -373,7 +428,11 @@ class UserAdoptViewModel(
         }
     }
 
-    private fun PetDto.toUIModel(): Pet {
+    private fun PetDto.toUIModel(
+        shelterName: String = "PawConnect Shelter",
+        shelterAddress: String = "Kuala Lumpur, Malaysia",
+        location: String = "Malaysia"
+    ): Pet {
         return Pet(
             id = petId ?: "",
             businessId = businessId,
@@ -390,8 +449,10 @@ class UserAdoptViewModel(
                 else -> "Apartment"
             },
             activityLevel = "Medium",
-            location = "Malaysia",
-            description = description ?: ""
+            location = location,
+            description = description ?: "",
+            shelterName = shelterName,
+            shelterAddress = shelterAddress
         )
     }
 

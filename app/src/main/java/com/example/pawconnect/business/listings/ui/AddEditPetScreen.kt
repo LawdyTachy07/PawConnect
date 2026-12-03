@@ -36,6 +36,7 @@ import coil.compose.AsyncImage
 import com.example.pawconnect.business.listings.data.PetLocationData.breedPresets
 import com.example.pawconnect.business.listings.data.PetLocationData.malaysiaCitiesMap
 import com.example.pawconnect.business.listings.data.PetLocationData.malaysiaStates
+import com.example.pawconnect.business.listings.data.PetPrefs
 import com.example.pawconnect.user.adopt.data.Pet
 import java.io.File
 
@@ -51,6 +52,12 @@ fun AddEditPetScreen(
 ) {
     val context = LocalContext.current
 
+    val initialPetKey = initialPet?.id?.takeIf { it.isNotBlank() } ?: ""
+    val initialActivity = if (initialPetKey.isNotBlank()) PetPrefs.getActivityLevel(context, initialPetKey, initialPet?.activityLevel ?: "Medium") else (initialPet?.activityLevel ?: "Medium")
+    val initialSpace = if (initialPetKey.isNotBlank()) PetPrefs.getIdealSpace(context, initialPetKey, initialPet?.idealSpace ?: "Apartment") else (initialPet?.idealSpace ?: "Apartment")
+    val initialHealth = if (initialPetKey.isNotBlank()) PetPrefs.getHealthStatus(context, initialPetKey, initialPet?.healthStatus ?: "Vaccinated • Neutered • Microchipped") else (initialPet?.healthStatus ?: "Vaccinated • Neutered • Microchipped")
+    val initialDesc = if (initialPetKey.isNotBlank()) PetPrefs.getDescription(context, initialPetKey, initialPet?.description ?: "") else (initialPet?.description ?: "")
+
     // Parse initial location ($city, $state)
     val parsedParts = initialPet?.location?.split(", ") ?: emptyList()
     val initialSelectedState = parsedParts.getOrNull(1)?.takeIf { malaysiaStates.contains(it) } ?: "Selangor"
@@ -59,21 +66,21 @@ fun AddEditPetScreen(
 
     // Form fields state preserved across orientation changes
     var name by rememberSaveable { mutableStateOf(initialPet?.name ?: "") }
-    var breed by rememberSaveable { mutableStateOf(initialPet?.breed ?: "") }
+    var breed by rememberSaveable { mutableStateOf(initialPet?.breed.takeIf { !it.isNullOrBlank() } ?: "Dog") }
     var age by rememberSaveable { mutableIntStateOf(initialPet?.age ?: 1) }
     var gender by rememberSaveable { mutableStateOf(initialPet?.gender.takeIf { !it.isNullOrBlank() } ?: "Male") }
-    var idealSpace by rememberSaveable { mutableStateOf(initialPet?.idealSpace.takeIf { !it.isNullOrBlank() } ?: "Apartment") }
-    var activityLevel by rememberSaveable { mutableStateOf(initialPet?.activityLevel.takeIf { !it.isNullOrBlank() } ?: "Medium") }
+    var idealSpace by rememberSaveable { mutableStateOf(initialSpace) }
+    var activityLevel by rememberSaveable { mutableStateOf(initialActivity) }
     var selectedState by rememberSaveable { mutableStateOf(initialSelectedState) }
     var selectedCity by rememberSaveable { mutableStateOf(initialSelectedCity) }
-    var description by rememberSaveable { mutableStateOf(initialPet?.description ?: "") }
+    var description by rememberSaveable { mutableStateOf(initialDesc) }
     var status by rememberSaveable { mutableStateOf(initialPet?.status.takeIf { !it.isNullOrBlank() } ?: "Available") }
     var imageUrl by rememberSaveable { mutableStateOf(initialPet?.imageUrl ?: "") }
 
     // Health tags state
-    var isVaccinated by rememberSaveable { mutableStateOf(initialPet?.healthStatus?.contains("Vaccinated") ?: true) }
-    var isNeutered by rememberSaveable { mutableStateOf(initialPet?.healthStatus?.contains("Neutered") ?: true) }
-    var isMicrochipped by rememberSaveable { mutableStateOf(initialPet?.healthStatus?.contains("Microchipped") ?: true) }
+    var isVaccinated by rememberSaveable { mutableStateOf(initialHealth.contains("Vaccinated")) }
+    var isNeutered by rememberSaveable { mutableStateOf(initialHealth.contains("Neutered")) }
+    var isMicrochipped by rememberSaveable { mutableStateOf(initialHealth.contains("Microchipped")) }
 
     // Status options based on new vs edit listing
     val statusOptions = remember(initialPet) {
@@ -84,7 +91,6 @@ fun AddEditPetScreen(
     var isSaving by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showFullScreenPhotoViewer by remember { mutableStateOf(false) }
-    var showNoPhotoWarningDialog by remember { mutableStateOf(false) }
 
     // Dropdown expanded states
     var breedDropdownExpanded by remember { mutableStateOf(false) }
@@ -93,7 +99,6 @@ fun AddEditPetScreen(
 
     // Validations Regex & Conditions
     val nameRegex = remember { Regex("^[a-zA-Z\\s\\-']+$") }
-    val breedRegex = remember { Regex("^[a-zA-Z\\s\\-/()]+$") }
 
     val nameErrorText = when {
         name.isBlank() -> "Pet name is required."
@@ -103,13 +108,14 @@ fun AddEditPetScreen(
     }
 
     val breedErrorText = when {
-        breed.isBlank() -> "Breed / species is required."
-        breed.length > 35 -> "Max 35 characters allowed."
-        !breed.matches(breedRegex) -> "Only letters, spaces, slashes, and parentheses allowed."
+        breed.isBlank() -> "Breed / species selection is required."
         else -> null
     }
 
-    val isFormValid = nameErrorText == null && breedErrorText == null && description.length <= 1000
+    // Mandatory Pet Photo when adding a new pet
+    val photoErrorText = if (initialPet == null && imageUrl.isBlank()) "Pet photo is required." else null
+
+    val isFormValid = nameErrorText == null && breedErrorText == null && photoErrorText == null && description.length <= 1000
 
     // Gallery Picker Launcher
     val galleryLauncher = rememberLauncherForActivityResult(
@@ -147,7 +153,18 @@ fun AddEditPetScreen(
         if (isNeutered) healthTags.add("Neutered")
         if (isMicrochipped) healthTags.add("Microchipped")
 
+        val healthString = healthTags.joinToString(" • ")
         val locationString = "$selectedCity, $selectedState"
+
+        val petIdKey = initialPet?.id?.takeIf { it.isNotBlank() } ?: name.trim().lowercase()
+        PetPrefs.savePetMetadata(
+            context = context,
+            petKey = petIdKey,
+            activityLevel = activityLevel,
+            idealSpace = idealSpace,
+            healthStatus = healthString,
+            description = description.trim()
+        )
 
         val updatedPet = Pet(
             id = initialPet?.id ?: "",
@@ -156,7 +173,7 @@ fun AddEditPetScreen(
             breed = breed.trim(),
             age = age,
             gender = gender,
-            healthStatus = healthTags.joinToString(" • "),
+            healthStatus = healthString,
             status = status,
             imageUrl = imageUrl,
             idealSpace = idealSpace,
@@ -222,7 +239,7 @@ fun AddEditPetScreen(
                     .background(MaterialTheme.colorScheme.secondaryContainer)
                     .border(
                         width = 1.dp,
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                        color = if (photoErrorText != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
                         shape = RoundedCornerShape(16.dp)
                     )
                     .clickable {
@@ -265,51 +282,63 @@ fun AddEditPetScreen(
                             imageVector = Icons.Default.AddPhotoAlternate,
                             contentDescription = "Upload Photo",
                             modifier = Modifier.size(44.dp),
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                            tint = if (photoErrorText != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSecondaryContainer
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "Tap to view photo or select option below",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                            color = if (photoErrorText != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSecondaryContainer
                         )
                     }
                 }
             }
 
-            // Photo Source Action Buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { launchCamera() },
-                    enabled = !isSaving,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp)
+            // Photo Source Action Buttons & Photo Validation Error
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.PhotoCamera,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Take Photo")
+                    OutlinedButton(
+                        onClick = { launchCamera() },
+                        enabled = !isSaving,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PhotoCamera,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Take Photo")
+                    }
+
+                    OutlinedButton(
+                        onClick = { galleryLauncher.launch("image/*") },
+                        enabled = !isSaving,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PhotoLibrary,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Gallery")
+                    }
                 }
 
-                OutlinedButton(
-                    onClick = { galleryLauncher.launch("image/*") },
-                    enabled = !isSaving,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.PhotoLibrary,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                if (photoErrorText != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = photoErrorText,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(start = 4.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Gallery")
                 }
             }
 
@@ -342,7 +371,7 @@ fun AddEditPetScreen(
                 )
             }
 
-            // Breed / Species Field with ExposedDropdownMenuBox presets & custom input
+            // Breed / Species Field with ExposedDropdownMenuBox presets (readOnly = true)
             Column {
                 ExposedDropdownMenuBox(
                     expanded = breedDropdownExpanded && !isSaving,
@@ -350,22 +379,21 @@ fun AddEditPetScreen(
                 ) {
                     OutlinedTextField(
                         value = breed,
-                        onValueChange = {
-                            if (it.length <= 35) breed = it
-                        },
-                        label = { Text("Breed / Species *") },
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Species / Animal Type *") },
                         modifier = Modifier
                             .fillMaxWidth()
                             .menuAnchor(),
                         singleLine = true,
                         enabled = !isSaving,
-                        isError = breedErrorText != null && breed.isNotBlank(),
+                        isError = breedErrorText != null,
                         shape = RoundedCornerShape(12.dp),
                         trailingIcon = {
                             ExposedDropdownMenuDefaults.TrailingIcon(expanded = breedDropdownExpanded)
                         },
                         supportingText = {
-                            if (breedErrorText != null && breed.isNotBlank()) {
+                            if (breedErrorText != null) {
                                 Text(text = breedErrorText, color = MaterialTheme.colorScheme.error)
                             }
                         }
@@ -503,7 +531,7 @@ fun AddEditPetScreen(
                 }
             }
 
-            // Malaysia State & City Cascading Dropdowns
+            // Malaysia State & City Cascading Dropdowns (readOnly = true)
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = "Location (Malaysia State & City)",
@@ -638,11 +666,7 @@ fun AddEditPetScreen(
             Button(
                 onClick = {
                     if (isFormValid) {
-                        if (imageUrl.isBlank()) {
-                            showNoPhotoWarningDialog = true
-                        } else {
-                            executeSave()
-                        }
+                        executeSave()
                     }
                 },
                 enabled = isFormValid && !isSaving,
@@ -722,30 +746,6 @@ fun AddEditPetScreen(
                 }
             }
         }
-    }
-
-    // Friendly Non-blocking No Photo Warning Dialog
-    if (showNoPhotoWarningDialog) {
-        AlertDialog(
-            onDismissRequest = { showNoPhotoWarningDialog = false },
-            title = { Text("No Photo Added", fontWeight = FontWeight.Bold) },
-            text = { Text("Listings with photos receive significantly higher adopter inquiries. Would you like to add a photo now?") },
-            confirmButton = {
-                Button(onClick = { showNoPhotoWarningDialog = false }) {
-                    Text("Add Photo")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showNoPhotoWarningDialog = false
-                        executeSave()
-                    }
-                ) {
-                    Text("Save Anyway")
-                }
-            }
-        )
     }
 
     // Error Alert Dialog to display exact Supabase / Storage / RLS / Network failure exception message

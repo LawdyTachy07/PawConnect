@@ -1,6 +1,7 @@
 package com.example.pawconnect
 
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -12,16 +13,26 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.pawconnect.UserManagement.data.UserProfile
 import com.example.pawconnect.UserManagement.logic.AuthViewModel
 import com.example.pawconnect.UserManagement.ui.LoginScreen
 import com.example.pawconnect.UserManagement.ui.ProfileScreen
 import com.example.pawconnect.UserManagement.ui.RegisterScreen
+import com.example.pawconnect.data.remote.UserSession
+import com.example.pawconnect.data.repository.AdoptionRepository
+import com.example.pawconnect.data.repository.PetRepository
 import com.example.pawconnect.ui.components.PawConnectBottomBar
 import com.example.pawconnect.ui.components.PawConnectTopAppBar
 import com.example.pawconnect.ui.theme.PawConnectTheme
+import com.example.pawconnect.user.adopt.data.NotificationPrefs
 import com.example.pawconnect.user.product.logic.UserProductViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 // Import User Screens
 import com.example.pawconnect.user.adopt.ui.UserAdoptScreen
@@ -41,6 +52,53 @@ class MainActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1001)
         }
+
+        // Lifecycle-aware OS-level background notification polling loop
+        lifecycleScope.launch {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val adoptionRepo = AdoptionRepository()
+                val petRepo = PetRepository()
+                var isInitialLoad = true
+
+                while (isActive) {
+                    val uid = UserSession.userId
+                    if (!uid.isNullOrBlank()) {
+                        try {
+                            val appDtos = adoptionRepo.fetchMyApplications()
+                            val petDtos = petRepo.fetchAvailablePets()
+                            val seenKeys = NotificationPrefs.getSeenBannerKeys(this@MainActivity)
+
+                            for (dto in appDtos) {
+                                val status = dto.applicationStatus ?: "Pending"
+                                if (status == "Approved" || status == "Rejected") {
+                                    val key = "${dto.applicationId}_$status"
+                                    if (isInitialLoad) {
+                                        NotificationPrefs.markBannerSeen(this@MainActivity, key)
+                                    } else if (!seenKeys.contains(key)) {
+                                        NotificationPrefs.markBannerSeen(this@MainActivity, key)
+                                        val pet = petDtos.find { it.petId == dto.petId }
+                                        val petName = pet?.petName ?: "Rescued Pet"
+                                        PawConnectNotificationHelper.showAdoptionStatusNotification(
+                                            this@MainActivity,
+                                            (dto.applicationId ?: key).hashCode(),
+                                            petName,
+                                            status
+                                        )
+                                    }
+                                }
+                            }
+                            isInitialLoad = false
+                        } catch (e: Exception) {
+                            Log.e("MainActivity", "Background notification polling error: ${e.message}")
+                        }
+                    } else {
+                        isInitialLoad = true
+                    }
+                    delay(5000L)
+                }
+            }
+        }
+
         setContent {
             PawConnectTheme(darkTheme = false) {
                 val authViewModel: AuthViewModel = viewModel()

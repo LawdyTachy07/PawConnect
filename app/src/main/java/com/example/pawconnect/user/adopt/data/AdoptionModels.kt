@@ -16,7 +16,9 @@ data class Pet(
     val idealSpace: String = "Apartment",
     val activityLevel: String = "Medium",
     val location: String = "",
-    val description: String = ""
+    val description: String = "",
+    val shelterName: String = "",
+    val shelterAddress: String = ""
 )
 
 /**
@@ -38,6 +40,8 @@ data class AdoptionApplication(
     val userId: String = "",
     val applicantName: String = "",
     val contactNo: String = "",
+    val applicantEmail: String = "",
+    val applicantAddress: String = "",
     val housingType: String = "",
     val dailyFreeHours: Int = 0,
     val hasExperience: Boolean = false,
