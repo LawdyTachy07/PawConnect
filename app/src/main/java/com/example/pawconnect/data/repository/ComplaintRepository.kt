@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 class ComplaintRepository {
     private val client = SupabaseClient.client
 
+    // Create: Submit a new complaint (FR 2.1, FR 2.2)
     suspend fun submitComplaint(complaint: ComplaintDto): Result<ComplaintDto> = withContext(Dispatchers.IO) {
         try {
             val saved = client.from("complaints")
@@ -25,7 +26,7 @@ class ComplaintRepository {
         }
     }
 
-    // Complaints filed by the logged-in user
+    // Read: Complaints filed by the logged-in user (FR 2.3)
     suspend fun fetchMyComplaints(): List<ComplaintDto> = withContext(Dispatchers.IO) {
         val uid = UserSession.userId ?: return@withContext emptyList()
         try {
@@ -41,7 +42,7 @@ class ComplaintRepository {
         }
     }
 
-    // Complaints about the logged-in business
+    // Read: Complaints about the logged-in business (FR 2.3, RBAC)
     suspend fun fetchBusinessComplaints(businessId: String? = UserSession.businessId): List<ComplaintDto> =
         withContext(Dispatchers.IO) {
             if (businessId == null) return@withContext emptyList()
@@ -58,7 +59,35 @@ class ComplaintRepository {
             }
         }
 
-    // 'Pending', 'In Review', 'Resolved' or 'Dismissed'
+    // Update: User edits their own Pending complaint details (FR 2.4)
+    suspend fun updateComplaintDetails(
+        complaintId: String,
+        businessId: String,
+        category: String,
+        description: String,
+        imageUrl: String?
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            client.from("complaints")
+                .update({
+                    set("business_id", businessId)
+                    set("category", category)
+                    set("description", description)
+                    set("image_url", imageUrl)
+                }) {
+                    filter {
+                        eq("complaint_id", complaintId)
+                        eq("complaint_status", "Pending")
+                    }
+                }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Log.e("ComplaintRepository", "updateComplaintDetails error: ${e.message}", e)
+            Result.failure(Exception(friendlyError(e, "Failed to update complaint.")))
+        }
+    }
+
+    // Update: Business updates complaint status ('Pending', 'In Review', 'Resolved' or 'Dismissed') (FR 2.5)
     suspend fun updateStatus(complaintId: String, status: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             client.from("complaints")
@@ -67,6 +96,23 @@ class ComplaintRepository {
         } catch (e: Exception) {
             Log.e("ComplaintRepository", "updateStatus error: ${e.message}", e)
             Result.failure(Exception(friendlyError(e, "Failed to update complaint.")))
+        }
+    }
+
+    // Delete: User withdraws / deletes their own Pending complaint (FR 2.6)
+    suspend fun deleteComplaint(complaintId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            client.from("complaints")
+                .delete {
+                    filter {
+                        eq("complaint_id", complaintId)
+                        eq("complaint_status", "Pending")
+                    }
+                }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Log.e("ComplaintRepository", "deleteComplaint error: ${e.message}", e)
+            Result.failure(Exception(friendlyError(e, "Failed to withdraw complaint.")))
         }
     }
 }
