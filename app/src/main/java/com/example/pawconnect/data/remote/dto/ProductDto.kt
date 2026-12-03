@@ -18,5 +18,6 @@ data class ProductDto(
     @SerialName("stock_quantity") val stockQuantity: Int,  // 0 or more
     @SerialName("minimum_stock_level") val minimumStockLevel: Int,  // low-stock alert when stock <= this
     @SerialName("image_url") val imageUrl: String? = null,
+    @SerialName("is_active") val isActive: Boolean? = null,  // TRUE (default) = sold; FALSE = removed but kept for past orders
     @SerialName("created_at") val createdAt: String? = null  // set by database
 )

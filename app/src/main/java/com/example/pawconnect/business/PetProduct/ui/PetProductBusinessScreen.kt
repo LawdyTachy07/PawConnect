@@ -421,7 +421,7 @@ fun PetProductBusinessScreen(
 
             text = {
                 Text(
-                    "Are you sure you want to delete ${product.name}? This action cannot be undone."
+                    "Delete ${product.name}? If customers have ordered it before, it will be removed from your shop but still shown in their past orders."
                 )
             },
 

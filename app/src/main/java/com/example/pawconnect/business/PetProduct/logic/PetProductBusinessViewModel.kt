@@ -117,14 +117,17 @@ class PetProductBusinessViewModel(
         viewModelScope.launch {
             val result = productRepository.deleteProduct(productId)
             if (result.isSuccess) {
+                // true  = deleted completely
+                // false = it was in past orders, so it is hidden from the shop but kept in those orders
+                val fullyDeleted = result.getOrNull() == true
                 _uiState.update { state ->
                     state.copy(
                         products = state.products.filter { it.id != productId },
-                        successMessage = "Product deleted."
+                        successMessage = if (fullyDeleted) "Product deleted."
+                                         else "Product removed from your shop. It is still shown in past orders."
                     )
                 }
             } else {
-                // e.g. the product is already in an order
                 _uiState.update { it.copy(errorMessage = result.exceptionOrNull()?.message) }
             }
         }

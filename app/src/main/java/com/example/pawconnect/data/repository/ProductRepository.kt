@@ -4,6 +4,7 @@ import android.util.Log
 import com.example.pawconnect.data.remote.SupabaseClient
 import com.example.pawconnect.data.remote.UserSession
 import com.example.pawconnect.data.remote.dto.ProductDto
+import io.github.jan.supabase.postgrest.exception.PostgrestRestException
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.storage.storage
@@ -14,11 +15,14 @@ import kotlinx.coroutines.withContext
 class ProductRepository {
     private val client = SupabaseClient.client
 
-    // 1. Shop page (customer): every product from every business
+    // 1. Shop page (customer): every product from every business (removed products are hidden)
     suspend fun fetchProducts(): List<ProductDto> = withContext(Dispatchers.IO) {
         try {
             client.from("products")
-                .select { order("created_at", Order.DESCENDING) }
+                .select {
+                    filter { eq("is_active", true) }
+                    order("created_at", Order.DESCENDING)
+                }
                 .decodeList<ProductDto>()
         } catch (e: Exception) {
             Log.e("ProductRepository", "fetchProducts error: ${e.message}", e)
@@ -57,7 +61,10 @@ class ProductRepository {
         try {
             client.from("products")
                 .select {
-                    filter { eq("business_id", businessId) }
+                    filter {
+                        eq("business_id", businessId)
+                        eq("is_active", true)          // removed products are hidden
+                    }
                     order("created_at", Order.DESCENDING)
                 }
                 .decodeList<ProductDto>()
@@ -113,12 +120,22 @@ class ProductRepository {
         }
     }
 
-    // 8. Delete (fails if the product is already in an order - order history is kept)
-    suspend fun deleteProduct(productId: String): Result<Unit> = withContext(Dispatchers.IO) {
+    // 8. Delete a product.
+    //    Never ordered -> deleted completely (returns true).
+    //    Already in an order -> cannot be deleted (it keeps the order history), so it is
+    //    hidden instead with is_active = false (returns false).
+    suspend fun deleteProduct(productId: String): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
-            client.from("products")
-                .delete { filter { eq("product_id", productId) } }
-            Result.success(Unit)
+            try {
+                client.from("products")
+                    .delete { filter { eq("product_id", productId) } }
+                Result.success(true)
+            } catch (e: PostgrestRestException) {
+                if (e.code != "23503") throw e          // 23503 = still used by ORDER_ITEM
+                client.from("products")
+                    .update({ set("is_active", false) }) { filter { eq("product_id", productId) } }
+                Result.success(false)
+            }
         } catch (e: Exception) {
             Log.e("ProductRepository", "deleteProduct error: ${e.message}", e)
             Result.failure(Exception(friendlyError(e, "Failed to delete product.")))
