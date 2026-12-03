@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.pawconnect.ShopNotificationHelper
+import com.example.pawconnect.user.order.data.OrderStatus
 import com.example.pawconnect.user.order.logic.UserOrdersViewModel
 import com.example.pawconnect.user.order.ui.UserOrdersUiEvent
 import com.example.pawconnect.ui.components.PawConnectBottomBar
@@ -31,7 +33,7 @@ import com.example.pawconnect.user.product.data.UserShopUiState
 import com.example.pawconnect.user.product.logic.UserProductViewModel
 
 /** The pages inside the Shop tab */
-private enum class ShopPage { SHOP, CART, CHECKOUT, ORDERS }
+private enum class ShopPage { SHOP, DETAIL, CART, CHECKOUT, ORDERS }
 
 /**
  * ROUTE: connects the shop ViewModel to the screens and moves between
@@ -69,6 +71,10 @@ fun UserShopRoute(
     // One place that decides what each event does: navigation here, everything else in the ViewModel
     val onEvent: (UserShopUiEvent) -> Unit = { event ->
         when (event) {
+            is UserShopUiEvent.OnProductClicked -> {
+                shopViewModel.onEvent(event)        // remember which product
+                currentPage = ShopPage.DETAIL       // open its details page
+            }
             is UserShopUiEvent.OnCartClicked -> currentPage = ShopPage.CART
             is UserShopUiEvent.OnProfileClicked -> onProfileClick()
             else -> shopViewModel.onEvent(event)
@@ -87,6 +93,13 @@ fun UserShopRoute(
         }
     ) { innerPadding ->
         when (currentPage) {
+            ShopPage.DETAIL -> UserProductDetailScreen(
+                state = uiState,
+                onEvent = onEvent,
+                onBackClick = { currentPage = ShopPage.SHOP },
+                modifier = Modifier.padding(innerPadding)
+            )
+
             ShopPage.CART -> UserCartScreen(
                 state = uiState,
                 onEvent = onEvent,
@@ -114,6 +127,7 @@ fun UserShopRoute(
                 state = uiState,
                 onEvent = onEvent,
                 onMyOrdersClick = { currentPage = ShopPage.ORDERS },
+                activeOrderCount = ordersState.orders.count { it.status != OrderStatus.COMPLETED && it.status != OrderStatus.CANCELLED },
                 showAppChrome = showAppChrome,
                 modifier = Modifier
                     .padding(innerPadding)
@@ -132,7 +146,8 @@ fun UserShopScreen(
     onEvent: (UserShopUiEvent) -> Unit,
     onMyOrdersClick: () -> Unit,
     showAppChrome: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    activeOrderCount: Int = 0
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -148,6 +163,7 @@ fun UserShopScreen(
             state = state,
             onEvent = onEvent,
             onMyOrdersClick = onMyOrdersClick,
+            activeOrderCount = activeOrderCount,
             showAppChrome = showAppChrome
         )
         SnackbarHost(
@@ -162,6 +178,7 @@ private fun UserShopContent(
     state: UserShopUiState,
     onEvent: (UserShopUiEvent) -> Unit,
     onMyOrdersClick: () -> Unit,
+    activeOrderCount: Int,
     showAppChrome: Boolean
 ) {
     val filteredProducts = state.filteredProducts
@@ -237,11 +254,46 @@ private fun UserShopContent(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Module 6: the customer's order history
-            TextButton(onClick = onMyOrdersClick) {
-                Icon(Icons.Outlined.ReceiptLong, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("My Orders")
+            // Module 6: the customer's order history - a full-width card so it is clearly tappable
+            Surface(
+                onClick = onMyOrdersClick,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Outlined.ReceiptLong,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "My Orders",
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Text(
+                            text = if (activeOrderCount > 0) "$activeOrderCount active order(s) · track or cancel"
+                                   else "Track, view or cancel your orders",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                    if (activeOrderCount > 0) {
+                        Badge { Text("$activeOrderCount") }
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "Open My Orders",
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -280,6 +332,7 @@ private fun UserShopContent(
                                 product = product,
                                 quantityInCart = state.quantityInCart(product.id),
                                 onAddToCart = { onEvent(UserShopUiEvent.OnAddToCart(product.id)) },
+                                onClick = { onEvent(UserShopUiEvent.OnProductClicked(product.id)) },
                                 modifier = Modifier.weight(1f)
                             )
                         }

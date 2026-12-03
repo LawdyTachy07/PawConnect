@@ -202,6 +202,9 @@ private fun UserOrderCard(
                 OrderStatusBadge(status = order.status)
             }
 
+            // Processing -> Shipped -> Completed
+            OrderProgressTracker(status = order.status)
+
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
 
             order.items.forEach { item ->
@@ -255,6 +258,56 @@ private fun UserOrderCard(
                 }
             }
         }
+    }
+}
+
+/** Shows where the order is: Processing -> Shipped -> Completed (or Cancelled). */
+@Composable
+private fun OrderProgressTracker(status: OrderStatus) {
+    if (status == OrderStatus.CANCELLED) {
+        Text(
+            text = "This order was cancelled. The items went back to the shop's stock.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error
+        )
+        return
+    }
+    val steps = listOf(OrderStatus.PROCESSING, OrderStatus.SHIPPED, OrderStatus.COMPLETED)
+    val currentStep = steps.indexOf(status)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        steps.forEachIndexed { index, step ->
+            val done = index <= currentStep
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.size(10.dp)
+            ) {}
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = step.label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (index == currentStep) FontWeight.Bold else FontWeight.Normal,
+                color = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (index < steps.lastIndex) {
+                HorizontalDivider(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 6.dp),
+                    color = if (index < currentStep) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                )
+            }
+        }
+    }
+    if (status == OrderStatus.PROCESSING) {
+        Text(
+            text = "You can cancel this order until the shop ships it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

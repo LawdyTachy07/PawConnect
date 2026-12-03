@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.pawconnect.data.mapper.toUserPetProduct
 import com.example.pawconnect.data.remote.UserSession
+import com.example.pawconnect.data.repository.BusinessRepository
 import com.example.pawconnect.data.repository.ProductRepository
 import com.example.pawconnect.user.product.data.UserShopUiState
 import com.example.pawconnect.user.product.ui.UserShopUiEvent
@@ -14,7 +15,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class UserProductViewModel(
-    private val productRepository: ProductRepository = ProductRepository()
+    private val productRepository: ProductRepository = ProductRepository(),
+    private val businessRepository: BusinessRepository = BusinessRepository()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(UserShopUiState(isLoading = true))
@@ -37,6 +39,7 @@ class UserProductViewModel(
             is UserShopUiEvent.OnRemoveFromCart -> removeFromCart(event.productId)
             is UserShopUiEvent.OnClearCart -> _uiState.update { it.copy(cart = emptyMap()) }
             is UserShopUiEvent.OnDismissError -> _uiState.update { it.copy(errorMessage = null) }
+            is UserShopUiEvent.OnProductClicked -> _uiState.update { it.copy(selectedProductId = event.productId) }
             is UserShopUiEvent.OnCartClicked,
             is UserShopUiEvent.OnProfileClicked -> {
                 // Navigation is handled by UserShopRoute
@@ -54,7 +57,11 @@ class UserProductViewModel(
                 _uiState.update { it.copy(cart = emptyMap()) }
             }
 
-            val products = productRepository.fetchProducts().map { it.toUserPetProduct() }
+            // Shop names, so the details page can show who sells each product
+            val shopNames = businessRepository.fetchBusinesses()
+                .associate { it.businessId.orEmpty() to it.businessName }
+            val products = productRepository.fetchProducts()
+                .map { it.toUserPetProduct(shopNames[it.businessId].orEmpty()) }
 
             _uiState.update { state ->
                 // Keep the cart valid: drop deleted / sold-out products, and never more than the stock

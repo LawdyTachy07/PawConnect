@@ -19,6 +19,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.pawconnect.business.PetProduct.data.BusinessProduct
@@ -226,6 +228,49 @@ fun PetProductBusinessScreen(
             }
 
             // -----------------------------------------
+            // ORDERS TO SHIP (opens the Orders tab)
+            // -----------------------------------------
+
+            if (state.ordersToShip > 0) {
+                Surface(
+                    onClick = { onEvent(PetProductUiEvent.OnViewOrderClicked) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFFE3F2FD)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LocalShipping,
+                            contentDescription = null,
+                            tint = Color(0xFF1565C0),
+                            modifier = Modifier.size(30.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${state.ordersToShip} order(s) to ship",
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0D47A1)
+                            )
+                            Text(
+                                text = "Tap to view and update your orders.",
+                                color = Color(0xFF0D47A1),
+                                fontSize = 12.sp
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "View orders",
+                            tint = Color(0xFF0D47A1)
+                        )
+                    }
+                }
+            }
+
+            // -----------------------------------------
             // LOW STOCK INFORMATION
             // -----------------------------------------
 
@@ -353,75 +398,6 @@ fun PetProductBusinessScreen(
 
                     // IMPORTANT:
                     // No additional Edit / Delete row here.
-                }
-            }
-
-            // -----------------------------------------
-            // RECENT ORDER SECTION
-            // -----------------------------------------
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-
-                Column(
-                    modifier = Modifier.padding(16.dp),
-
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-
-                    Text(
-                        text = "Recent Shopping Order",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    val recentOrder = state.recentOrder
-
-                    if (recentOrder == null) {
-
-                        Text(
-                            text = "No shopping orders yet.",
-                            color = Color.Gray,
-                            fontSize = 13.sp
-                        )
-
-                    } else {
-
-                        Text(
-                            text = "Order #${recentOrder.orderId}",
-                            fontWeight = FontWeight.SemiBold
-                        )
-
-                        Text(
-                            text = "${recentOrder.customerName} · ${recentOrder.orderDate}",
-                            color = Color.Gray,
-                            fontSize = 13.sp
-                        )
-
-                        Text(
-                            text = recentOrder.items.joinToString(" + ") { "${it.quantity} × ${it.productName}" }
-                        )
-
-                        Text(
-                            text = "RM%.2f".format(recentOrder.subtotal),
-                            fontWeight = FontWeight.Bold
-                        )
-
-                        Text(
-                            text = recentOrder.status.label,
-                            color = Color(0xFFE58A00),
-                            fontSize = 13.sp
-                        )
-                    }
-
-                    TextButton(
-                        onClick = { onEvent(PetProductUiEvent.OnViewOrderClicked) }
-                    ) {
-
-                        Text("View Order")
-                    }
                 }
             }
         }
@@ -612,10 +588,28 @@ fun PetProductBusinessScreen(
     }
 }
 
-/** Reads the photo picked from the gallery so it can be uploaded. Returns null if it cannot be read. */
+/**
+ * Reads the photo (from the camera or the gallery) so it can be uploaded.
+ * Big camera photos are made smaller (max 1280 px, JPEG 80%) so the upload is fast.
+ * Returns null if it cannot be read.
+ */
 private fun readImageBytes(context: android.content.Context, uriString: String): ByteArray? =
     try {
-        context.contentResolver.openInputStream(android.net.Uri.parse(uriString))?.use { it.readBytes() }
+        val original = context.contentResolver.openInputStream(android.net.Uri.parse(uriString))
+            ?.use { android.graphics.BitmapFactory.decodeStream(it) }
+            ?: return null
+
+        val scale = minOf(1f, 1280f / maxOf(original.width, original.height))
+        val resized = if (scale < 1f) {
+            android.graphics.Bitmap.createScaledBitmap(
+                original, (original.width * scale).toInt(), (original.height * scale).toInt(), true
+            )
+        } else original
+
+        java.io.ByteArrayOutputStream().use { out ->
+            resized.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out)
+            out.toByteArray()
+        }
     } catch (e: Exception) {
         null
     }

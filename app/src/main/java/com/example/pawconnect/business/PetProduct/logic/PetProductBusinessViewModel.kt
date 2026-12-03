@@ -7,11 +7,9 @@ import com.example.pawconnect.business.PetProduct.data.PetProductUiState
 import com.example.pawconnect.business.PetProduct.ui.PetProductUiEvent
 import com.example.pawconnect.data.mapper.toBusinessProduct
 import com.example.pawconnect.data.mapper.toProductDto
-import com.example.pawconnect.data.mapper.toUserOrder
 import com.example.pawconnect.data.remote.UserSession
 import com.example.pawconnect.data.repository.OrderRepository
 import com.example.pawconnect.data.repository.ProductRepository
-import com.example.pawconnect.user.order.data.UserOrder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,21 +55,15 @@ class PetProductBusinessViewModel(
             _uiState.update { it.copy(isLoading = true) }
 
             val products = productRepository.fetchMyProducts().map { it.toBusinessProduct() }
-            val recentOrder = loadRecentOrder(products)
+
+            // How many orders still need to be shipped (Pending / Processing)
+            val ordersToShip = orderRepository.fetchBusinessOrders()
+                .count { it.orderStatus == null || it.orderStatus == "Pending" || it.orderStatus == "Processing" }
 
             _uiState.update {
-                it.copy(isLoading = false, products = products, recentOrder = recentOrder)
+                it.copy(isLoading = false, products = products, ordersToShip = ordersToShip)
             }
         }
-    }
-
-    // The newest order that contains this business's products (shown in "Recent Shopping Order")
-    private suspend fun loadRecentOrder(products: List<BusinessProduct>): UserOrder? {
-        val latest = orderRepository.fetchBusinessOrders().firstOrNull() ?: return null
-        val orderId = latest.orderId ?: return null
-        val items = orderRepository.fetchOrderItems(listOf(orderId))
-        val productNames = products.associate { it.id to it.name }
-        return latest.toUserOrder(items, productNames)
     }
 
     // CREATE / UPDATE: upload the photo (if a new one was picked), then save the product

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -33,14 +34,17 @@ import com.example.pawconnect.user.product.data.UserPetProduct
 import kotlin.text.uppercase
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.pawconnect.ui.theme.PawConnectTheme
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UserProductCard(
     product: UserPetProduct,
     quantityInCart: Int,
     onAddToCart: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit = {}                 // tap the card -> product details
 ) {
     Card(
+        onClick = onClick,
         modifier = modifier,
         shape = RoundedCornerShape(17.dp),
         colors = CardDefaults.cardColors(

@@ -1,6 +1,7 @@
 
 package com.example.pawconnect.business.PetProduct.ui
 
+import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,6 +18,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.*
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.DropdownMenuItem
@@ -33,6 +36,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.painterResource
+import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.example.pawconnect.business.PetProduct.data.BusinessProduct
 import com.example.pawconnect.business.PetProduct.logic.ProductValidator
@@ -100,6 +104,7 @@ fun AddEditProductScreen(
         ).all { it == null }
     }
 
+    // 1. Choose a photo from the gallery
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
@@ -107,6 +112,58 @@ fun AddEditProductScreen(
             selectedImageUri = uri.toString()
             photoError = null
         }
+    }
+
+    // 2. Take a new photo with the camera (same way as the pet photo in Add Pet)
+    val context = LocalContext.current
+    var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success: Boolean ->
+        if (success && tempCameraUri != null) {
+            selectedImageUri = tempCameraUri.toString()
+            photoError = null
+        }
+    }
+
+    fun launchCamera() {
+        try {
+            val photoUri = createTempProductPhotoUri(context)
+            tempCameraUri = photoUri
+            cameraLauncher.launch(photoUri)
+        } catch (e: Exception) {
+            photoError = "Camera is not available on this device. Please choose from the gallery."
+        }
+    }
+
+    // "Take Photo / Choose from Gallery" pop-up when the photo box is tapped
+    var showPhotoOptions by remember { mutableStateOf(false) }
+    if (showPhotoOptions) {
+        AlertDialog(
+            onDismissRequest = { showPhotoOptions = false },
+            title = { Text("Product Photo") },
+            text = { Text("Take a new photo or choose one from your gallery.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showPhotoOptions = false
+                    launchCamera()
+                }) {
+                    Icon(Icons.Default.PhotoCamera, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Take Photo")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showPhotoOptions = false
+                    imagePickerLauncher.launch("image/*")
+                }) {
+                    Icon(Icons.Default.PhotoLibrary, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Gallery")
+                }
+            }
+        )
     }
 
     var categoryExpanded by remember {
@@ -168,7 +225,7 @@ fun AddEditProductScreen(
                         shape = RoundedCornerShape(16.dp)
                     )
                     .clickable {
-                        imagePickerLauncher.launch("image/*")
+                        showPhotoOptions = true
                     },
                 contentAlignment = Alignment.Center
             ) {
@@ -209,7 +266,7 @@ fun AddEditProductScreen(
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "Add Product Photo",
+                                text = "Tap to add product photo",
                                 color = if (photoError != null) MaterialTheme.colorScheme.error else Color.Gray
                             )
                         }
@@ -221,16 +278,27 @@ fun AddEditProductScreen(
                 FieldErrorText(message)
             }
 
-            OutlinedButton(
-                onClick = { imagePickerLauncher.launch("image/*") },
-                modifier = Modifier.fillMaxWidth()
+            // Two clear buttons under the photo
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.AddAPhoto,
-                    contentDescription = null
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Change Photo")
+                OutlinedButton(
+                    onClick = { launchCamera() },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(imageVector = Icons.Default.PhotoCamera, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Take Photo")
+                }
+                OutlinedButton(
+                    onClick = { imagePickerLauncher.launch("image/*") },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(imageVector = Icons.Default.PhotoLibrary, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Gallery")
+                }
             }
 
             // Product name
@@ -530,5 +598,20 @@ private fun ImageResourcePlaceholder(imageRes: Int) {
         contentDescription = "Product image",
         modifier = Modifier.fillMaxSize(),
         contentScale = ContentScale.Crop
+    )
+}
+
+/**
+ * Creates a temporary file for the camera photo (uses the same FileProvider folder as the pet photos).
+ */
+private fun createTempProductPhotoUri(context: Context): Uri {
+    val photoDir = java.io.File(context.cacheDir, "pet_photos").apply {
+        if (!exists()) mkdirs()
+    }
+    val photoFile = java.io.File(photoDir, "product_${System.currentTimeMillis()}.jpg")
+    return FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        photoFile
     )
 }

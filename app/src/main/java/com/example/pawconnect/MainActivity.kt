@@ -29,7 +29,7 @@ import com.example.pawconnect.user.product.ui.UserShopRoute
 import com.example.pawconnect.user.book.ui.UserBookScreen
 
 // Import Business Screens
-import com.example.pawconnect.business.overview.ui.BusinessOverviewScreen
+import com.example.pawconnect.business.overview.ui.BusinessOverviewRoute
 import com.example.pawconnect.business.listings.ui.BusinessListingsHubScreen
 import com.example.pawconnect.business.order.ui.BusinessOrdersRoute
 
@@ -146,7 +146,10 @@ fun PawConnectMainShell(
             if (isBusinessRole) {
                 // BUSINESS SCREENS
                 when (selectedTabIndex) {
-                    0 -> BusinessOverviewScreen()
+                    0 -> BusinessOverviewRoute(
+                        onOpenListings = { selectedTabIndex = 1 },
+                        onOpenOrders = { selectedTabIndex = 2 }
+                    )
                     1 -> BusinessListingsHubScreen(
                         // "View Order" in the Products section jumps to the Orders tab
                         onViewOrderClick = { selectedTabIndex = 2 },
