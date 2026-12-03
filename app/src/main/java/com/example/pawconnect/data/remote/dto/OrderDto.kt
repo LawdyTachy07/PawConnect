@@ -11,7 +11,8 @@ import kotlinx.serialization.Serializable
 data class OrderDto(
     @SerialName("order_id") val orderId: String? = null,  // O#### - set by database
     @SerialName("user_id") val userId: String,
-    @SerialName("total_amount") val totalAmount: Double? = null,  // calculated by database from ORDER_ITEM subtotals
+    @SerialName("total_amount") val totalAmount: Double? = null,  // calculated by database: ORDER_ITEM subtotals + delivery_fee
+    @SerialName("delivery_fee") val deliveryFee: Double? = null,  // FR 6.2: RM 5.00, or 0.00 when items cost RM 100+ (set by database)
     @SerialName("order_status") val orderStatus: String? = null,  // 'Pending' (default), 'Processing', 'Shipped', 'Completed', 'Cancelled'
     @SerialName("payment_status") val paymentStatus: String? = null,  // 'Unpaid' (default), 'Paid', 'Refunded'
     @SerialName("recipient_name") val recipientName: String? = null,  // typed in at checkout

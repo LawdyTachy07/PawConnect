@@ -12,6 +12,7 @@ data class UserShopUiState(
     val cart: Map<String, Int> = emptyMap(),          // product id -> quantity
     val searchText: String = "",
     val selectedCategory: String = "All",
+    val selectedPriceSort: String = "Default",      // FR 5.3: sort listings by price
     val selectedProductId: String? = null,          // product opened on the details page
     val errorMessage: String? = null
 ) {
@@ -22,7 +23,10 @@ data class UserShopUiState(
     val categories: List<String>
         get() = listOf("All") + ProductCategory.ALL
 
-    /** Products after the search box and category chip are applied */
+    val priceSorts: List<String>
+        get() = listOf("Default", "Price: Low to High", "Price: High to Low")
+
+    /** Products after the search box and category chip are applied, then sorted by price (FR 5.3) */
     val filteredProducts: List<UserPetProduct>
         get() = products.filter { product ->
             val matchesSearch = searchText.isBlank() ||
@@ -31,6 +35,12 @@ data class UserShopUiState(
             val matchesCategory = selectedCategory == "All" ||
                     product.category.equals(selectedCategory, ignoreCase = true)
             matchesSearch && matchesCategory
+        }.let { list ->
+            when (selectedPriceSort) {
+                "Price: Low to High" -> list.sortedBy { it.price }
+                "Price: High to Low" -> list.sortedByDescending { it.price }
+                else -> list
+            }
         }
 
     val cartItemCount: Int
@@ -42,6 +52,13 @@ data class UserShopUiState(
 
     val cartSubtotal: Double
         get() = cartProducts.sumOf { it.price * quantityInCart(it.id) }
+
+    /** FR 6.2: RM 5.00 delivery fee, free when the items cost RM 100 or more */
+    val cartDeliveryFee: Double
+        get() = if (cartSubtotal == 0.0 || cartSubtotal >= 100.0) 0.0 else 5.0
+
+    val cartTotal: Double
+        get() = cartSubtotal + cartDeliveryFee
 
     /** The cart as order lines, passed to Checkout (Module 6) */
     val cartItems: List<OrderItem>

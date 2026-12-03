@@ -38,6 +38,7 @@ fun OrderDto.toUserOrder(
         items = orderItems,
         // Sum of the items shown (for a business: only its own products)
         subtotal = orderItems.sumOf { it.price * it.quantity },
+        deliveryFee = deliveryFee ?: 0.0,
         orderDate = formatOrderDate(createdAt),
         status = toOrderStatus(orderStatus)
     )

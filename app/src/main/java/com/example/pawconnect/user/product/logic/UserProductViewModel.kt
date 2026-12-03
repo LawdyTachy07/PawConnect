@@ -40,6 +40,7 @@ class UserProductViewModel(
             is UserShopUiEvent.OnClearCart -> _uiState.update { it.copy(cart = emptyMap()) }
             is UserShopUiEvent.OnDismissError -> _uiState.update { it.copy(errorMessage = null) }
             is UserShopUiEvent.OnProductClicked -> _uiState.update { it.copy(selectedProductId = event.productId) }
+            is UserShopUiEvent.OnPriceSortSelected -> _uiState.update { it.copy(selectedPriceSort = event.sort) }
             is UserShopUiEvent.OnCartClicked,
             is UserShopUiEvent.OnProfileClicked -> {
                 // Navigation is handled by UserShopRoute

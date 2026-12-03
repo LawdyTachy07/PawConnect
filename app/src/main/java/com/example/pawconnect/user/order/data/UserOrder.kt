@@ -27,12 +27,16 @@ data class UserOrder(
     val deliveryAddress: String,
     val items: List<OrderItem>,
     val subtotal: Double,
+    val deliveryFee: Double = 0.0,      // FR 6.2: RM 5.00, or 0.00 when the items cost RM 100+
     val commissionRate: Double = 0.05, // 5% platform commission
     val orderDate: String = "",
     val status: OrderStatus = OrderStatus.PROCESSING
 ) {
     val commissionAmount: Double get() = subtotal * commissionRate
     val partnerPayout: Double get() = subtotal - commissionAmount
+
+    /** What the customer paid: items + delivery fee */
+    val totalPaid: Double get() = subtotal + deliveryFee
 
     /** The customer can cancel until the business ships the order. */
     val canCancel: Boolean get() = status == OrderStatus.PROCESSING
