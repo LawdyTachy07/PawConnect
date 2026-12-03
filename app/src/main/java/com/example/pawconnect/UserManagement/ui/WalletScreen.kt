@@ -1,0 +1,565 @@
+package com.example.pawconnect.UserManagement.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.pawconnect.ui.theme.PawConnectColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class WalletTransaction(
+    val id: String,
+    val title: String,
+    val method: String,
+    val amount: Double,
+    val isTopUp: Boolean,
+    val timestamp: String
+)
+
+/**
+ * Shared wallet state holder so Shop Product & Book Service modules
+ * can read or deduct balance without touching ProfileScreen.kt.
+ */
+object WalletManager {
+    var balance by mutableDoubleStateOf(250.00)
+    val transactions = mutableStateListOf(
+        WalletTransaction(
+            id = "TXN-1001",
+            title = "Initial Welcome Credit",
+            method = "PawConnect Bonus",
+            amount = 250.00,
+            isTopUp = true,
+            timestamp = "01 Dec 2026, 10:00 AM"
+        )
+    )
+
+    private fun nowFormatted(): String {
+        return SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date())
+    }
+
+    fun topUp(amount: Double, methodLabel: String) {
+        if (amount > 0) {
+            balance += amount
+            transactions.add(
+                0,
+                WalletTransaction(
+                    id = "TXN-${1000 + transactions.size + 1}",
+                    title = "Wallet Top Up",
+                    method = methodLabel,
+                    amount = amount,
+                    isTopUp = true,
+                    timestamp = nowFormatted()
+                )
+            )
+        }
+    }
+
+    fun deduct(amount: Double, description: String = "Order / Service Payment"): Boolean {
+        if (amount <= balance) {
+            balance -= amount
+            transactions.add(
+                0,
+                WalletTransaction(
+                    id = "TXN-${1000 + transactions.size + 1}",
+                    title = description,
+                    method = "PawConnect Wallet",
+                    amount = amount,
+                    isTopUp = false,
+                    timestamp = nowFormatted()
+                )
+            )
+            return true
+        }
+        return false
+    }
+}
+
+private enum class TopUpMethod(val title: String, val subtitle: String, val icon: ImageVector) {
+    EWALLET(
+        title = "E-Wallet",
+        subtitle = "Touch 'n Go, GrabPay, Boost, ShopeePay",
+        icon = Icons.Default.AccountBalanceWallet
+    ),
+    CARD(
+        title = "Credit / Debit Card",
+        subtitle = "Visa or Mastercard (Instant Top Up)",
+        icon = Icons.Default.CreditCard
+    )
+}
+
+@Composable
+fun WalletScreen(
+    onBack: () -> Unit
+) {
+    var selectedMethod by remember { mutableStateOf(TopUpMethod.EWALLET) }
+    var amountInput by remember { mutableStateOf("50") }
+
+    // E-Wallet fields
+    val ewalletProviders = listOf("Touch 'n Go eWallet", "GrabPay", "Boost", "ShopeePay")
+    var selectedProvider by remember { mutableStateOf(ewalletProviders.first()) }
+    var ewalletPhone by remember { mutableStateOf("") }
+
+    // Credit / Debit Card fields
+    var cardHolder by remember { mutableStateOf("") }
+    var cardNumber by remember { mutableStateOf("") }
+    var cardExpiry by remember { mutableStateOf("") }
+    var cardCvv by remember { mutableStateOf("") }
+
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var successMessage by remember { mutableStateOf<String?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(PawConnectColors.Background)
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Top Bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = PawConnectColors.HeaderBlue
+                )
+            }
+            Text(
+                text = "My Wallet & Payment",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = PawConnectColors.HeaderBlue
+            )
+        }
+
+        // Balance Card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = PawConnectColors.HeaderBlue)
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Text(
+                    text = "Available PawConnect Balance",
+                    color = PawConnectColors.White.copy(alpha = 0.8f),
+                    fontSize = 13.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "RM %.2f".format(WalletManager.balance),
+                    color = PawConnectColors.White,
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Use balance for pet shop orders & service bookings",
+                    color = PawConnectColors.White.copy(alpha = 0.75f),
+                    fontSize = 12.sp
+                )
+            }
+        }
+
+        // Top Up Form Card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = PawConnectColors.White),
+            border = BorderStroke(1.dp, PawConnectColors.Border)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "1. Select Top Up Amount (RM)",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = PawConnectColors.TextPrimary
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("20", "50", "100", "200").forEach { preset ->
+                        val isSelected = amountInput == preset
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                amountInput = preset
+                                errorMessage = null
+                                successMessage = null
+                            },
+                            label = { Text("RM $preset", fontWeight = FontWeight.SemiBold) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = amountInput,
+                    onValueChange = {
+                        if (it.length <= 7) {
+                            amountInput = it
+                            errorMessage = null
+                            successMessage = null
+                        }
+                    },
+                    label = { Text("Custom Amount (RM 10 - RM 5,000)") },
+                    prefix = { Text("RM ") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                HorizontalDivider(color = PawConnectColors.Border)
+
+                Text(
+                    text = "2. Choose Payment Method",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = PawConnectColors.TextPrimary
+                )
+
+                TopUpMethod.entries.forEach { method ->
+                    val selected = selectedMethod == method
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) PawConnectColors.SoftBlue else PawConnectColors.White,
+                        border = BorderStroke(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) PawConnectColors.PrimaryBlue else PawConnectColors.Border
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                selectedMethod = method
+                                errorMessage = null
+                                successMessage = null
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = selected,
+                                onClick = {
+                                    selectedMethod = method
+                                    errorMessage = null
+                                    successMessage = null
+                                }
+                            )
+                            Icon(
+                                imageVector = method.icon,
+                                contentDescription = null,
+                                tint = PawConnectColors.PrimaryBlue,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = method.title,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = PawConnectColors.TextPrimary
+                                )
+                                Text(
+                                    text = method.subtitle,
+                                    fontSize = 12.sp,
+                                    color = PawConnectColors.TextSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Dynamic Method Form
+                if (selectedMethod == TopUpMethod.EWALLET) {
+                    Text(
+                        text = "Select E-Wallet Provider",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PawConnectColors.TextPrimary
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ewalletProviders.chunked(2).forEach { rowProviders ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowProviders.forEach { provider ->
+                                    FilterChip(
+                                        selected = selectedProvider == provider,
+                                        onClick = {
+                                            selectedProvider = provider
+                                            errorMessage = null
+                                        },
+                                        label = { Text(provider, fontSize = 12.sp) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = ewalletPhone,
+                        onValueChange = {
+                            ewalletPhone = it
+                            errorMessage = null
+                            successMessage = null
+                        },
+                        label = { Text("Registered Mobile Number") },
+                        placeholder = { Text("e.g. 0123456789") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = cardHolder,
+                        onValueChange = { cardHolder = it; errorMessage = null; successMessage = null },
+                        label = { Text("Cardholder Name") },
+                        placeholder = { Text("e.g. HO YONG ZE") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = cardNumber,
+                        onValueChange = {
+                            val digits = it.filter { ch -> ch.isDigit() }.take(16)
+                            cardNumber = digits
+                            errorMessage = null
+                            successMessage = null
+                        },
+                        label = { Text("Card Number (16 digits)") },
+                        placeholder = { Text("1234 5678 9012 3456") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = cardExpiry,
+                            onValueChange = {
+                                if (it.length <= 5) {
+                                    cardExpiry = it
+                                    errorMessage = null
+                                    successMessage = null
+                                }
+                            },
+                            label = { Text("Expiry (MM/YY)") },
+                            placeholder = { Text("08/29") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        OutlinedTextField(
+                            value = cardCvv,
+                            onValueChange = {
+                                val digits = it.filter { ch -> ch.isDigit() }.take(3)
+                                cardCvv = digits
+                                errorMessage = null
+                                successMessage = null
+                            },
+                            label = { Text("CVV") },
+                            placeholder = { Text("123") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                errorMessage?.let { err ->
+                    Surface(
+                        color = PawConnectColors.ErrorBackground,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = err,
+                            color = PawConnectColors.Error,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                successMessage?.let { msg ->
+                    Surface(
+                        color = PawConnectColors.SuccessBackground,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = PawConnectColors.Success,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = msg,
+                                color = PawConnectColors.Success,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        val parsedAmount = amountInput.trim().toDoubleOrNull()
+                        if (parsedAmount == null || parsedAmount < 10.0 || parsedAmount > 5000.0) {
+                            errorMessage = "Please enter a valid top-up amount between RM 10.00 and RM 5,000.00."
+                            return@Button
+                        }
+
+                        if (selectedMethod == TopUpMethod.EWALLET) {
+                            val cleanPhone = ewalletPhone.filter { it.isDigit() }
+                            if (cleanPhone.length !in 9..11) {
+                                errorMessage = "Please enter a valid Malaysian mobile number (9–11 digits) for $selectedProvider."
+                                return@Button
+                            }
+                            WalletManager.topUp(parsedAmount, "$selectedProvider ($cleanPhone)")
+                            successMessage = "Topped up RM %.2f via %s!".format(parsedAmount, selectedProvider)
+                        } else {
+                            if (cardHolder.trim().length < 2) {
+                                errorMessage = "Please enter the cardholder name."
+                                return@Button
+                            }
+                            if (cardNumber.length != 16) {
+                                errorMessage = "Card number must be 16 digits."
+                                return@Button
+                            }
+                            if (!Regex("^(0[1-9]|1[0-2])/\\d{2}$").matches(cardExpiry.trim())) {
+                                errorMessage = "Expiry date must follow MM/YY format (e.g. 08/29)."
+                                return@Button
+                            }
+                            if (cardCvv.length != 3) {
+                                errorMessage = "CVV must be 3 digits."
+                                return@Button
+                            }
+                            val lastFour = cardNumber.takeLast(4)
+                            WalletManager.topUp(parsedAmount, "Card •••• $lastFour")
+                            successMessage = "Topped up RM %.2f via Card ending in %s!".format(parsedAmount, lastFour)
+                            cardCvv = ""
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = PawConnectColors.ButtonBlue),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                ) {
+                    Text(
+                        text = "Confirm Top Up",
+                        fontWeight = FontWeight.Bold,
+                        color = PawConnectColors.White
+                    )
+                }
+            }
+        }
+
+        // Transaction History Card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = PawConnectColors.White),
+            border = BorderStroke(1.dp, PawConnectColors.Border)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Recent Transactions",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = PawConnectColors.TextPrimary
+                )
+
+                WalletManager.transactions.forEach { txn ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(PawConnectColors.Background)
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = txn.title,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                color = PawConnectColors.TextPrimary
+                            )
+                            Text(
+                                text = "${txn.method} • ${txn.timestamp}",
+                                fontSize = 11.sp,
+                                color = PawConnectColors.TextSecondary
+                            )
+                        }
+                        Text(
+                            text = if (txn.isTopUp) "+RM %.2f".format(txn.amount) else "-RM %.2f".format(txn.amount),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = if (txn.isTopUp) PawConnectColors.Success else PawConnectColors.Error
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
