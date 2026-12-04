@@ -138,7 +138,9 @@ fun BusinessListingsHubScreen(
                 onEditorOpenChange = reportEditorOpen
             )
 
-            ListingSection.SERVICES -> ServicesComingSoon()
+            ListingSection.SERVICES -> com.example.pawconnect.business.service.ui.PetServiceBusinessRoute(
+                onEditorOpenChange = reportEditorOpen
+            )
         }
     }
 

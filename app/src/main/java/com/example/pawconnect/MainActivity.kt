@@ -234,7 +234,7 @@ fun PawConnectMainShell(
                         },
                         showAppChrome = false
                     )
-                    2 -> UserBookScreen()
+                    2 -> UserBookScreen(onProfileClick = { selectedTabIndex = 3 })
                     3 -> ProfileScreen(
                         authViewModel = authViewModel,
                         onLoggedOut = { }

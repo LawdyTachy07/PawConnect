@@ -117,6 +117,27 @@ object ShopNotificationHelper {
         prefs.edit().putStringSet(key, lowIds).apply()
     }
 
+    /** Notify business when a new service appointment is booked. */
+    fun checkBusinessAppointmentUpdates(context: Context, appointments: List<com.example.pawconnect.user.service.data.UserServiceAppointment>) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val key = "business_appts_${UserSession.accountId}"
+        val seenAppts = prefs.getStringSet(key, emptySet()).orEmpty()
+        val currentIds = appointments.map { it.appointmentId }.toSet()
+
+        val newAppts = appointments.filter { it.appointmentId !in seenAppts && it.status == com.example.pawconnect.user.service.data.ServiceAppointmentStatus.PENDING }
+        if (newAppts.isNotEmpty() && seenAppts.isNotEmpty()) {
+            newAppts.forEach { appt ->
+                show(
+                    context,
+                    notificationId = 8000 + idNumber(appt.appointmentId),
+                    title = "New Service Booking! #${appt.appointmentId}",
+                    message = "${appt.serviceName} booked for ${appt.appointmentDate} at ${appt.startTime}."
+                )
+            }
+        }
+        prefs.edit().putStringSet(key, currentIds).apply()
+    }
+
     // ---------------- shared ----------------
 
     private fun show(context: Context, notificationId: Int, title: String, message: String) {
