@@ -15,6 +15,7 @@ import com.example.pawconnect.data.repository.PetRepository
 import com.example.pawconnect.data.repository.PreferenceRepository
 import com.example.pawconnect.user.adopt.data.AdopterProfile
 import com.example.pawconnect.user.adopt.data.AdoptionApplication
+import com.example.pawconnect.user.adopt.data.AdoptionNoteHelper
 import com.example.pawconnect.user.adopt.data.Pet
 import com.example.pawconnect.user.adopt.logic.LifestyleCompatibilityMatcher
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,17 +80,14 @@ class BusinessListingsViewModel(
                 val busDto = businessRepository.fetchBusinessById(bId)
                 val busAddress = busDto?.businessAddress ?: "Malaysia"
 
-                // Load My Pets
                 val petDtos = petRepository.fetchMyPets(bId)
                 _rawPetDtos.value = petDtos
                 val mappedPets = petDtos.map { it.toUIModel(busAddress, context) }
                 _petListings.value = mappedPets
 
-                // Load Incoming Applications
                 val appDtos = adoptionRepository.fetchBusinessApplications(bId)
                 _rawApplicationDtos.value = appDtos
 
-                // Fetch applicant preferences & cloud user profile details
                 val mappedApps = appDtos.map { dto ->
                     val pet = mappedPets.find { it.id == dto.petId }
                     val pref = preferenceRepository.fetchPreferenceByUserId(dto.userId)
@@ -142,17 +140,14 @@ class BusinessListingsViewModel(
                 val busDto = businessRepository.fetchBusinessById(bId)
                 val busAddress = busDto?.businessAddress ?: "Malaysia"
 
-                // Load My Pets
                 val petDtos = petRepository.fetchMyPets(bId)
                 _rawPetDtos.value = petDtos
                 val mappedPets = petDtos.map { it.toUIModel(busAddress, context) }
                 _petListings.value = mappedPets
 
-                // Load Incoming Applications
                 val appDtos = adoptionRepository.fetchBusinessApplications(bId)
                 _rawApplicationDtos.value = appDtos
 
-                // Fetch applicant preferences & cloud user profile details
                 val mappedApps = appDtos.map { dto ->
                     val pet = mappedPets.find { it.id == dto.petId }
                     val pref = preferenceRepository.fetchPreferenceByUserId(dto.userId)
@@ -218,7 +213,6 @@ class BusinessListingsViewModel(
 
                 var finalImageUrl = pet.imageUrl
 
-                // Require photo when adding a new pet
                 if (pet.id.isBlank() && finalImageUrl.isBlank()) {
                     val photoErr = "Pet photo is required."
                     _errorMessage.value = photoErr
@@ -226,7 +220,6 @@ class BusinessListingsViewModel(
                     return@launch
                 }
 
-                // Upload image if it is a local content:// or file:// URI
                 if (finalImageUrl.startsWith("content://") || finalImageUrl.startsWith("file://")) {
                     val uri = Uri.parse(finalImageUrl)
                     val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
@@ -311,7 +304,6 @@ class BusinessListingsViewModel(
         viewModelScope.launch {
             _isLoading.value = true
             try {
-                // Automatically clean up / withdraw active applications for this pet
                 val petApps = _rawApplicationDtos.value.filter { it.petId == petId }
                 for (app in petApps) {
                     if (app.applicationId != null) {
@@ -334,29 +326,32 @@ class BusinessListingsViewModel(
         }
     }
 
-    fun approveApplication(applicationId: String) {
+    fun approveApplication(applicationId: String, note: String = "") {
         viewModelScope.launch {
             _isLoading.value = true
             try {
                 val appDto = _rawApplicationDtos.value.find { it.applicationId == applicationId }
                 if (appDto != null) {
-                    // 1. Approve selected application
-                    val reviewRes = adoptionRepository.reviewApplication(appDto, approve = true)
+                    val applicantMsg = AdoptionNoteHelper.extractApplicantMessage(appDto.adoptionReason)
+                    val encodedReason = AdoptionNoteHelper.encode(applicantMsg, note.ifBlank { null })
+                    val updatedAppDto = appDto.copy(adoptionReason = encodedReason)
+
+                    val reviewRes = adoptionRepository.reviewApplication(updatedAppDto, approve = true)
 
                     if (reviewRes.isSuccess) {
-                        // 2. Automatically update corresponding pet in Supabase "pets" to "Adopted"
                         val petDto = _rawPetDtos.value.find { it.petId == appDto.petId }
                         if (petDto != null) {
                             petRepository.updatePet(petDto.copy(adoptionStatus = "Adopted"))
                         }
 
-                        // 3. Automatically reject competing pending applications for the same pet
                         val competingApps = _rawApplicationDtos.value.filter {
                             it.petId == appDto.petId && it.applicationId != applicationId && (it.applicationStatus == "Pending" || it.applicationStatus == null)
                         }
                         for (competing in competingApps) {
+                            val competingApplicantMsg = AdoptionNoteHelper.extractApplicantMessage(competing.adoptionReason)
+                            val competingReason = AdoptionNoteHelper.encode(competingApplicantMsg, "Another applicant has been selected for this pet.")
                             val rejectedDto = competing.copy(
-                                adoptionReason = "Another applicant has been selected for this pet."
+                                adoptionReason = competingReason
                             )
                             adoptionRepository.reviewApplication(rejectedDto, approve = false)
                         }
@@ -381,8 +376,9 @@ class BusinessListingsViewModel(
             try {
                 val dto = _rawApplicationDtos.value.find { it.applicationId == applicationId }
                 if (dto != null) {
-                    val updatedReason = if (reason.isNotBlank()) reason else dto.adoptionReason
-                    val updatedDto = dto.copy(adoptionReason = updatedReason)
+                    val applicantMsg = AdoptionNoteHelper.extractApplicantMessage(dto.adoptionReason)
+                    val encodedReason = AdoptionNoteHelper.encode(applicantMsg, reason.ifBlank { null })
+                    val updatedDto = dto.copy(adoptionReason = encodedReason)
                     val result = adoptionRepository.reviewApplication(updatedDto, approve = false)
                     if (result.isSuccess) {
                         manualRefresh()
@@ -463,7 +459,7 @@ class BusinessListingsViewModel(
             dailyFreeHours = adopterProfile.dailyFreeHours,
             hasExperience = adopterProfile.hasExperience,
             matchScore = matchScore,
-            notes = adoptionReason,
+            notes = adoptionReason ?: "",
             status = applicationStatus ?: "Pending"
         )
     }

@@ -13,6 +13,7 @@ import com.example.pawconnect.data.repository.PetRepository
 import com.example.pawconnect.data.repository.PreferenceRepository
 import com.example.pawconnect.user.adopt.data.AdopterProfile
 import com.example.pawconnect.user.adopt.data.AdoptionApplication
+import com.example.pawconnect.user.adopt.data.AdoptionNoteHelper
 import com.example.pawconnect.user.adopt.data.Pet
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -107,11 +108,31 @@ class UserAdoptViewModel(
                         hasExperience = exp,
                         hasCompletedQuiz = true
                     )
+                    refreshMappedApplicationsScores()
                 }
             } catch (e: Exception) {
                 Log.e("UserAdoptVM", "loadUserPreferences error: ${e.message}", e)
             }
         }
+    }
+
+    private fun refreshMappedApplicationsScores() {
+        val currentProfile = _adopterProfile.value
+        val updatedApps = _applications.value.map { app ->
+            val pet = _allReferencedPets.value.find { it.id == app.petId }
+            val appProfile = AdopterProfile(
+                housingType = app.housingType,
+                dailyFreeHours = currentProfile.dailyFreeHours,
+                hasExperience = currentProfile.hasExperience
+            )
+            val score = if (pet != null) LifestyleCompatibilityMatcher.calculateMatchScore(appProfile, pet) else app.matchScore
+            app.copy(
+                dailyFreeHours = currentProfile.dailyFreeHours,
+                hasExperience = currentProfile.hasExperience,
+                matchScore = score
+            )
+        }
+        _applications.value = updatedApps
     }
 
     fun silentRefresh() {
@@ -122,14 +143,10 @@ class UserAdoptViewModel(
                 val businesses = businessRepository.fetchBusinesses()
                 val businessMap = businesses.associateBy { it.businessId }
 
-                // Fetch Available Pets
                 val availablePetDtos = petRepository.fetchAvailablePets()
-
-                // Fetch User's Applications
                 val appDtos = adoptionRepository.fetchMyApplications()
                 _rawApplicationDtos.value = appDtos
 
-                // Fetch missing pets referenced by applications
                 val availablePetIds = availablePetDtos.mapNotNull { it.petId }.toSet()
                 val appPetIds = appDtos.map { it.petId }.distinct()
                 val missingPetIds = appPetIds.filter { !availablePetIds.contains(it) }
@@ -151,10 +168,20 @@ class UserAdoptViewModel(
                 _allReferencedPets.value = mappedPets
                 _pets.value = mappedPets.filter { it.status.equals("Available", ignoreCase = true) }
 
+                val currentProfile = _adopterProfile.value
                 val mappedApps = appDtos.map { dto ->
                     val pet = mappedPets.find { it.id == dto.petId }
-                    val score = if (pet != null) LifestyleCompatibilityMatcher.calculateMatchScore(_adopterProfile.value, pet) else 85
-                    dto.toUIModel(score)
+                    val appProfile = AdopterProfile(
+                        housingType = dto.housingType,
+                        dailyFreeHours = currentProfile.dailyFreeHours,
+                        hasExperience = currentProfile.hasExperience
+                    )
+                    val score = if (pet != null) LifestyleCompatibilityMatcher.calculateMatchScore(appProfile, pet) else 85
+                    dto.toUIModel(
+                        matchScore = score,
+                        dailyFreeHours = currentProfile.dailyFreeHours,
+                        hasExperience = currentProfile.hasExperience
+                    )
                 }
                 _applications.value = mappedApps
             } catch (e: Exception) {
@@ -173,14 +200,10 @@ class UserAdoptViewModel(
                 val businesses = businessRepository.fetchBusinesses()
                 val businessMap = businesses.associateBy { it.businessId }
 
-                // Fetch Available Pets
                 val availablePetDtos = petRepository.fetchAvailablePets()
-
-                // Fetch User's Applications
                 val appDtos = adoptionRepository.fetchMyApplications()
                 _rawApplicationDtos.value = appDtos
 
-                // Fetch missing pets referenced by applications
                 val availablePetIds = availablePetDtos.mapNotNull { it.petId }.toSet()
                 val appPetIds = appDtos.map { it.petId }.distinct()
                 val missingPetIds = appPetIds.filter { !availablePetIds.contains(it) }
@@ -202,10 +225,20 @@ class UserAdoptViewModel(
                 _allReferencedPets.value = mappedPets
                 _pets.value = mappedPets.filter { it.status.equals("Available", ignoreCase = true) }
 
+                val currentProfile = _adopterProfile.value
                 val mappedApps = appDtos.map { dto ->
                     val pet = mappedPets.find { it.id == dto.petId }
-                    val score = if (pet != null) LifestyleCompatibilityMatcher.calculateMatchScore(_adopterProfile.value, pet) else 85
-                    dto.toUIModel(score)
+                    val appProfile = AdopterProfile(
+                        housingType = dto.housingType,
+                        dailyFreeHours = currentProfile.dailyFreeHours,
+                        hasExperience = currentProfile.hasExperience
+                    )
+                    val score = if (pet != null) LifestyleCompatibilityMatcher.calculateMatchScore(appProfile, pet) else 85
+                    dto.toUIModel(
+                        matchScore = score,
+                        dailyFreeHours = currentProfile.dailyFreeHours,
+                        hasExperience = currentProfile.hasExperience
+                    )
                 }
                 _applications.value = mappedApps
             } catch (e: Exception) {
@@ -256,6 +289,7 @@ class UserAdoptViewModel(
             hasExperience = hasExperience,
             hasCompletedQuiz = true
         )
+        refreshMappedApplicationsScores()
 
         viewModelScope.launch {
             try {
@@ -341,10 +375,13 @@ class UserAdoptViewModel(
                     return@launch
                 }
 
+                val existingShelterNote = AdoptionNoteHelper.extractShelterNote(existingDto.adoptionReason)
+                val updatedReason = AdoptionNoteHelper.encode(notes, existingShelterNote)
+
                 val updatedDto = existingDto.copy(
                     applicantName = applicantName,
                     contactNo = contactNo,
-                    adoptionReason = notes
+                    adoptionReason = updatedReason
                 )
                 val result = adoptionRepository.updateApplication(updatedDto)
                 if (result.isSuccess) {
@@ -456,7 +493,11 @@ class UserAdoptViewModel(
         )
     }
 
-    private fun AdoptionApplicationDto.toUIModel(matchScore: Int = 85): AdoptionApplication {
+    private fun AdoptionApplicationDto.toUIModel(
+        matchScore: Int = 85,
+        dailyFreeHours: Int = 1,
+        hasExperience: Boolean = false
+    ): AdoptionApplication {
         return AdoptionApplication(
             id = applicationId ?: "",
             petId = petId,
@@ -464,10 +505,10 @@ class UserAdoptViewModel(
             applicantName = applicantName,
             contactNo = contactNo,
             housingType = housingType,
-            dailyFreeHours = 3,
-            hasExperience = true,
+            dailyFreeHours = dailyFreeHours,
+            hasExperience = hasExperience,
             matchScore = matchScore,
-            notes = adoptionReason,
+            notes = adoptionReason ?: "",
             status = applicationStatus ?: "Pending"
         )
     }

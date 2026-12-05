@@ -9,6 +9,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -29,8 +30,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.pawconnect.business.PetProduct.data.BusinessProduct
 import com.example.pawconnect.business.PetProduct.logic.PetProductBusinessViewModel
 import com.example.pawconnect.business.PetProduct.ui.PetProductBusinessRoute
+import com.example.pawconnect.business.listings.logic.BusinessListingsViewModel
 import com.example.pawconnect.ui.components.CollapsingHeaderLayout
 import com.example.pawconnect.ui.theme.PawConnectColors
+import com.example.pawconnect.user.adopt.data.AdoptionApplication
+import com.example.pawconnect.user.adopt.data.Pet
 
 /**
  * The three listing types a Business can manage.
@@ -46,12 +50,13 @@ enum class ListingSection(val label: String) {
 
 /**
  * Business "Listings" tab.
- * Shows a header, a low-stock notification bell and a segmented selector
+ * Shows a header, a section-aware notification bell and a segmented selector
  * (Pets / Products / Services). Each option opens that member's own screen.
  */
 @Composable
 fun BusinessListingsHubScreen(
     modifier: Modifier = Modifier,
+    businessListingsViewModel: BusinessListingsViewModel = viewModel(),
     productViewModel: PetProductBusinessViewModel = viewModel(),
     onViewOrderClick: () -> Unit = {},
     /** Called with true when an Add / Edit form opens, false when it closes. */
@@ -59,6 +64,8 @@ fun BusinessListingsHubScreen(
 ) {
     var selectedSection by rememberSaveable { mutableStateOf(ListingSection.PETS) }
     var showLowStockAlerts by remember { mutableStateOf(false) }
+    var showAdoptionAlerts by remember { mutableStateOf(false) }
+    var petsSubTab by rememberSaveable { mutableIntStateOf(0) }
 
     // Is an Add / Edit form open in the Pets or Products section?
     var editorOpen by remember { mutableStateOf(false) }
@@ -72,13 +79,24 @@ fun BusinessListingsHubScreen(
         onDispose { onEditorOpenChange(false) }
     }
 
-    // Unique Feature 3: Low-Stock Notification (stock at or below minimum level)
+    // Low-Stock Notification state (Member 3)
     val productState by productViewModel.uiState.collectAsState()
     val lowStockProducts = productState.lowStockProducts
 
-    // The header (title, bell and Pets / Products / Services selector) scrolls away
-    // together with the list below it, and comes back when you scroll to the top.
-    // The content always stays in the same place, so opening Add / Edit keeps its state.
+    // Adoption Applications state (Member 2)
+    val petApplications by businessListingsViewModel.incomingApplications.collectAsState()
+    val petListings by businessListingsViewModel.petListings.collectAsState()
+    val pendingApplications = remember(petApplications) {
+        petApplications.filter { it.status == "Pending" }
+    }
+
+    // Section-aware alert count for notification bell
+    val alertCount = if (selectedSection == ListingSection.PETS) {
+        pendingApplications.size
+    } else {
+        lowStockProducts.size
+    }
+
     CollapsingHeaderLayout(
         modifier = modifier
             .fillMaxSize()
@@ -109,8 +127,14 @@ fun BusinessListingsHubScreen(
                         }
 
                         LowStockBell(
-                            alertCount = lowStockProducts.size,
-                            onClick = { showLowStockAlerts = true }
+                            alertCount = alertCount,
+                            onClick = {
+                                if (selectedSection == ListingSection.PETS) {
+                                    showAdoptionAlerts = true
+                                } else {
+                                    showLowStockAlerts = true
+                                }
+                            }
                         )
                     }
 
@@ -129,6 +153,8 @@ fun BusinessListingsHubScreen(
         // ---------------- Selected module screen ----------------
         when (selectedSection) {
             ListingSection.PETS -> BusinessListingsScreen(
+                viewModel = businessListingsViewModel,
+                initialSubTab = petsSubTab,
                 onEditorOpenChange = reportEditorOpen
             )
 
@@ -144,6 +170,7 @@ fun BusinessListingsHubScreen(
         }
     }
 
+    // Dialog for Teammate Product Low-Stock Alerts
     if (showLowStockAlerts) {
         LowStockAlertsDialog(
             lowStockProducts = lowStockProducts,
@@ -151,6 +178,19 @@ fun BusinessListingsHubScreen(
             onViewProducts = {
                 showLowStockAlerts = false
                 selectedSection = ListingSection.PRODUCTS
+            }
+        )
+    }
+
+    // Dialog for Member 2 Adoption Requests Alerts
+    if (showAdoptionAlerts) {
+        AdoptionAlertsDialog(
+            pendingApplications = pendingApplications,
+            petListings = petListings,
+            onDismiss = { showAdoptionAlerts = false },
+            onReviewRequests = {
+                showAdoptionAlerts = false
+                petsSubTab = 1
             }
         )
     }
@@ -228,7 +268,7 @@ private fun LowStockBell(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Outlined.NotificationsNone,
-                    contentDescription = if (alertCount > 0) "$alertCount low-stock alerts" else "No notifications",
+                    contentDescription = if (alertCount > 0) "$alertCount alerts" else "No notifications",
                     tint = PawConnectColors.TextPrimary
                 )
             }
@@ -303,43 +343,77 @@ private fun LowStockAlertsDialog(
     )
 }
 
-/** Placeholder until Member 4's Service Listing (Module 7) screen is ready. */
 @Composable
-private fun ServicesComingSoon() {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Surface(
-            modifier = Modifier.size(72.dp),
-            shape = CircleShape,
-            color = PawConnectColors.SoftBlue
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Outlined.ContentCut,
-                    contentDescription = null,
-                    tint = PawConnectColors.PrimaryBlue,
-                    modifier = Modifier.size(32.dp)
-                )
+private fun AdoptionAlertsDialog(
+    pendingApplications: List<AdoptionApplication>,
+    petListings: List<Pet>,
+    onDismiss: () -> Unit,
+    onReviewRequests: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Default.Pets,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = { Text("Adoption Request Alerts", fontWeight = FontWeight.Bold) },
+        text = {
+            if (pendingApplications.isEmpty()) {
+                Text("No pending adoption requests at this time.", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 280.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(pendingApplications, key = { it.id }) { app ->
+                        val petName = petListings.find { it.id == app.petId }?.name ?: "Rescued Pet"
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp)
+                            ) {
+                                Text(
+                                    text = "${app.applicantName} applied for $petName (${app.matchScore}% Match)",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Contact: ${app.contactNo} • Housing: ${app.housingType}",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (pendingApplications.isNotEmpty()) {
+                TextButton(onClick = onReviewRequests) {
+                    Text("Review Requests", fontWeight = FontWeight.Bold)
+                }
+            } else {
+                TextButton(onClick = onDismiss) {
+                    Text("OK")
+                }
+            }
+        },
+        dismissButton = {
+            if (pendingApplications.isNotEmpty()) {
+                TextButton(onClick = onDismiss) {
+                    Text("Close")
+                }
             }
         }
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = "Pet-Care Services",
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = PawConnectColors.TextPrimary
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "Grooming, bathing and other service listings will appear here.",
-            fontSize = 13.sp,
-            color = PawConnectColors.TextSecondary,
-            textAlign = TextAlign.Center
-        )
-    }
+    )
 }
