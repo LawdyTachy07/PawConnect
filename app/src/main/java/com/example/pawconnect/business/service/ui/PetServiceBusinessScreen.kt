@@ -8,7 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,10 +19,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.pawconnect.ShopNotificationHelper
+import com.example.pawconnect.ServiceNotificationHelper
 import com.example.pawconnect.business.service.data.BusinessService
 import com.example.pawconnect.business.service.data.PetServiceUiState
 import com.example.pawconnect.business.service.logic.PetServiceBusinessViewModel
+import com.example.pawconnect.user.service.data.MalaysiaTime
 import com.example.pawconnect.user.service.data.ServiceAppointmentStatus
 import com.example.pawconnect.user.service.data.UserServiceAppointment
 
@@ -40,7 +41,7 @@ fun PetServiceBusinessRoute(
 
     LaunchedEffect(uiState.appointments, uiState.isLoading) {
         if (!uiState.isLoading) {
-            ShopNotificationHelper.checkBusinessAppointmentUpdates(context, uiState.appointments)
+            ServiceNotificationHelper.checkBusinessAppointmentUpdates(context, uiState.appointments)
         }
     }
 
@@ -51,19 +52,27 @@ fun PetServiceBusinessRoute(
     )
 }
 
+/** A status change that needs a second tap to confirm */
+private data class PendingStatusChange(val appointment: UserServiceAppointment, val status: ServiceAppointmentStatus)
+
 @Composable
 fun PetServiceBusinessScreen(
     state: PetServiceUiState,
     onEvent: (PetServiceUiEvent) -> Unit,
     onEditorOpenChange: (Boolean) -> Unit = {}
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Services, 1 = Booked Appointments
-    val services = state.services
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Services, 1 = Bookings
+    var showPastBookings by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showAddEditScreen by remember { mutableStateOf(false) }
     var editingService by remember { mutableStateOf<BusinessService?>(null) }
     var servicePendingDelete by remember { mutableStateOf<BusinessService?>(null) }
+    var statusChangeToConfirm by remember { mutableStateOf<PendingStatusChange?>(null) }
+
+    val nowKey = MalaysiaTime.nowKey()
+    val upcoming = state.upcomingAppointments(nowKey)
+    val past = state.pastAppointments(nowKey)
 
     LaunchedEffect(showAddEditScreen) {
         onEditorOpenChange(showAddEditScreen)
@@ -94,23 +103,19 @@ fun PetServiceBusinessScreen(
     if (showAddEditScreen) {
         AddEditServiceScreen(
             existingService = editingService,
-            otherServiceNames = services.filter { it.id != editingService?.id }.map { it.name },
+            otherServiceNames = state.services.filter { it.id != editingService?.id }.map { it.name },
             onBackClick = {
                 showAddEditScreen = false
                 editingService = null
             },
             isSaving = state.isSaving,
             saveError = state.errorMessage,
-            onSaveService = { service ->
-                onEvent(PetServiceUiEvent.OnSaveService(service))
-            }
+            onSaveService = { service -> onEvent(PetServiceUiEvent.OnSaveService(service)) }
         )
         return
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) }
-    ) { paddingValues ->
+    Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { paddingValues ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -124,29 +129,20 @@ fun PetServiceBusinessScreen(
             }
 
             Column {
-                Text(
-                    text = "Pet-Care Services",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Publish and manage your care packages and customer bookings",
-                    color = Color.Gray,
-                    fontSize = 14.sp
-                )
+                Text(text = "Pet-Care Services", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(text = "Publish and manage your care packages and customer bookings", color = Color.Gray, fontSize = 14.sp)
             }
 
-            // Tab Selector: Active Services vs Booked Appointments
             TabRow(selectedTabIndex = selectedTab) {
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    text = { Text("Active Services (${services.size})", fontWeight = FontWeight.Bold) }
+                    text = { Text("Services (${state.totalServices})", fontWeight = FontWeight.Bold) }
                 )
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text("Booked Appointments (${state.appointments.size})", fontWeight = FontWeight.Bold) }
+                    text = { Text("Bookings (${upcoming.size})", fontWeight = FontWeight.Bold) }
                 )
             }
 
@@ -157,95 +153,66 @@ fun PetServiceBusinessScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text(
-                            text = "Service Catalog",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "${state.totalServices} service packages published",
-                            color = Color.Gray,
-                            fontSize = 13.sp
-                        )
+                        Text(text = "Service Catalog", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text(text = "${state.totalServices} active service(s)", color = Color.Gray, fontSize = 13.sp)
                     }
-
-                    Button(
-                        onClick = {
-                            editingService = null
-                            showAddEditScreen = true
-                        }
-                    ) {
+                    Button(onClick = {
+                        editingService = null
+                        showAddEditScreen = true
+                    }) {
                         Text("+ Publish")
                     }
                 }
 
-                if (services.isEmpty()) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text("✂️", fontSize = 42.sp)
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text("No pet-care services published yet.", fontWeight = FontWeight.Bold)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text("Tap '+ Publish' to add grooming, bathing, or boarding packages.", color = Color.Gray, fontSize = 13.sp)
-                        }
-                    }
+                if (state.services.isEmpty()) {
+                    EmptyCard("✂️", "No pet-care services published yet.", "Tap '+ Publish' to add grooming, veterinary, boarding or training services.")
                 } else {
-                    services.forEach { service ->
+                    state.activeServices.forEach { service ->
                         ServiceListingCard(
                             service = service,
                             onEditClick = {
                                 editingService = service
                                 showAddEditScreen = true
                             },
-                            onDeleteClick = {
-                                servicePendingDelete = service
-                            }
+                            onDeleteClick = { servicePendingDelete = service }
                         )
+                    }
+                    if (state.inactiveServices.isNotEmpty()) {
+                        Text(text = "Deactivated Services", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+                        state.inactiveServices.forEach { service -> ServiceListingCard(service = service) }
                     }
                 }
             } else {
-                // BOOKED APPOINTMENTS TAB
-                Text(text = "Customer Service Bookings", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                // FR 8.4 - upcoming and past bookings
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !showPastBookings,
+                        onClick = { showPastBookings = false },
+                        label = { Text("Upcoming (${upcoming.size})") }
+                    )
+                    FilterChip(
+                        selected = showPastBookings,
+                        onClick = { showPastBookings = true },
+                        label = { Text("Past (${past.size})") }
+                    )
+                }
 
-                if (state.appointments.isEmpty()) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text("📅", fontSize = 42.sp)
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text("No customer appointments yet.", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text("Appointments booked by users will appear here for you to confirm.", color = Color.Gray, fontSize = 13.sp)
-                        }
-                    }
+                val shown = if (showPastBookings) past else upcoming
+                if (shown.isEmpty()) {
+                    if (showPastBookings) EmptyCard("📅", "No past bookings.", "Completed, cancelled and rejected bookings will appear here.")
+                    else EmptyCard("📅", "No upcoming bookings.", "New bookings from users will appear here for you to confirm or reject.")
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        state.appointments.forEach { appointment ->
+                        shown.forEach { appointment ->
                             BusinessAppointmentCard(
                                 appointment = appointment,
-                                onConfirm = {
-                                    onEvent(PetServiceUiEvent.OnUpdateAppointmentStatus(appointment.appointmentId, ServiceAppointmentStatus.CONFIRMED))
-                                },
-                                onComplete = {
-                                    onEvent(PetServiceUiEvent.OnUpdateAppointmentStatus(appointment.appointmentId, ServiceAppointmentStatus.COMPLETED))
-                                },
-                                onCancel = {
-                                    onEvent(PetServiceUiEvent.OnUpdateAppointmentStatus(appointment.appointmentId, ServiceAppointmentStatus.CANCELLED))
+                                nowKey = nowKey,
+                                onStatusChange = { status ->
+                                    if (status == ServiceAppointmentStatus.CONFIRMED || status == ServiceAppointmentStatus.COMPLETED) {
+                                        onEvent(PetServiceUiEvent.OnUpdateAppointmentStatus(appointment.appointmentId, status))
+                                    } else {
+                                        statusChangeToConfirm = PendingStatusChange(appointment, status)
+                                    }
                                 }
                             )
                         }
@@ -255,26 +222,117 @@ fun PetServiceBusinessScreen(
         }
     }
 
+    // FR 7.5
     servicePendingDelete?.let { service ->
         AlertDialog(
             onDismissRequest = { servicePendingDelete = null },
             title = { Text("Remove Care Service?") },
-            text = { Text("Are you sure you want to remove '${service.name}' from active listings? Users will no longer see this package.") },
+            text = {
+                Text(
+                    "Remove '${service.name}'? Users will no longer see it.\n\n" +
+                        "• Never booked: the service is deleted.\n" +
+                        "• Has booking history: it is deactivated and its history is kept.\n" +
+                        "• Has upcoming Pending or Confirmed bookings: it cannot be removed yet."
+                )
+            },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        onEvent(PetServiceUiEvent.OnDeleteService(service.id))
-                        servicePendingDelete = null
-                    }
-                ) {
+                TextButton(onClick = {
+                    onEvent(PetServiceUiEvent.OnDeleteService(service.id))
+                    servicePendingDelete = null
+                }) {
                     Text("Remove", color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { servicePendingDelete = null }) {
-                    Text("Cancel")
+            dismissButton = { TextButton(onClick = { servicePendingDelete = null }) { Text("Keep") } }
+        )
+    }
+
+    // FR 8.3 / 8.6 / 8.7 - Reject, Cancel and No-Show need a second tap
+    statusChangeToConfirm?.let { change ->
+        val (title, body) = when (change.status) {
+            ServiceAppointmentStatus.REJECTED -> "Reject booking?" to "Reject booking #${change.appointment.appointmentId}? The customer will be notified."
+            ServiceAppointmentStatus.CANCELLED -> "Cancel booking?" to "Cancel booking #${change.appointment.appointmentId}? The slot will be released and the customer notified."
+            ServiceAppointmentStatus.NO_SHOW -> "Mark as No-Show?" to "Mark booking #${change.appointment.appointmentId} as a no-show? The customer will be notified."
+            else -> "Update booking?" to "Change booking #${change.appointment.appointmentId} to ${change.status.label}?"
+        }
+        AlertDialog(
+            onDismissRequest = { statusChangeToConfirm = null },
+            title = { Text(title) },
+            text = { Text(body) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onEvent(PetServiceUiEvent.OnUpdateAppointmentStatus(change.appointment.appointmentId, change.status))
+                    statusChangeToConfirm = null
+                }) {
+                    Text("Yes, ${change.status.label}", color = MaterialTheme.colorScheme.error)
                 }
+            },
+            dismissButton = { TextButton(onClick = { statusChangeToConfirm = null }) { Text("Back") } }
+        )
+    }
+
+    // FR 7.4 - bookings that no longer fit the edited schedule
+    if (state.bookingsOutsideSchedule.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { onEvent(PetServiceUiEvent.OnKeepBookingsOutsideSchedule) },
+            title = { Text("Bookings outside the new schedule") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("These upcoming bookings no longer fit the service's days or hours:")
+                    state.bookingsOutsideSchedule.forEach { appt ->
+                        Text(
+                            "• #${appt.appointmentId} - ${appt.petName}, ${appt.appointmentDate} ${appt.formattedTimeRange} (${appt.status.label})",
+                            fontSize = 13.sp
+                        )
+                    }
+                    Text("Cancel them now? The customers will be notified.", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { onEvent(PetServiceUiEvent.OnCancelBookingsOutsideSchedule) }) {
+                    Text("Cancel these bookings", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { onEvent(PetServiceUiEvent.OnKeepBookingsOutsideSchedule) }) { Text("Keep them") }
             }
+        )
+    }
+}
+
+@Composable
+private fun EmptyCard(emoji: String, title: String, subtitle: String) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(emoji, fontSize = 42.sp)
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(subtitle, color = Color.Gray, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+fun AppointmentStatusBadge(appointment: UserServiceAppointment) {
+    val (bgColor, textColor) = when (appointment.status) {
+        ServiceAppointmentStatus.PENDING -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+        ServiceAppointmentStatus.CONFIRMED -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        ServiceAppointmentStatus.COMPLETED -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.primary
+        ServiceAppointmentStatus.REJECTED,
+        ServiceAppointmentStatus.CANCELLED,
+        ServiceAppointmentStatus.NO_SHOW -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+    }
+    Surface(shape = RoundedCornerShape(8.dp), color = bgColor) {
+        Text(
+            text = appointment.status.label,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = textColor
         )
     }
 }
@@ -282,9 +340,8 @@ fun PetServiceBusinessScreen(
 @Composable
 private fun BusinessAppointmentCard(
     appointment: UserServiceAppointment,
-    onConfirm: () -> Unit,
-    onComplete: () -> Unit,
-    onCancel: () -> Unit
+    nowKey: String,
+    onStatusChange: (ServiceAppointmentStatus) -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -293,50 +350,17 @@ private fun BusinessAppointmentCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = appointment.serviceName,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(text = "Booking #${appointment.appointmentId}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = appointment.serviceName, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(text = "Booking #${appointment.appointmentId}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-
-                val (bgColor, textColor) = when (appointment.status) {
-                    ServiceAppointmentStatus.PENDING -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-                    ServiceAppointmentStatus.CONFIRMED -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-                    ServiceAppointmentStatus.COMPLETED -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.primary
-                    ServiceAppointmentStatus.CANCELLED -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = bgColor
-                ) {
-                    Text(
-                        text = appointment.status.label,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = textColor
-                    )
-                }
+                AppointmentStatusBadge(appointment)
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -349,68 +373,66 @@ private fun BusinessAppointmentCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = "${appointment.appointmentDate} at ${appointment.startTime}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(text = "${appointment.appointmentDate}, ${appointment.formattedTimeRange}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
-
                 Text(text = "RM %.2f".format(appointment.fee), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             }
 
-            if (appointment.remarks.isNotBlank()) {
-                Text(text = appointment.remarks, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Pets, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = appointment.petName, fontSize = 12.sp)
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            if (appointment.remarks.isNotBlank()) {
+                Text(text = "Notes: ${appointment.remarks}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (appointment.status == ServiceAppointmentStatus.CANCELLED) {
+                Text(text = appointment.statusDescription, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+            }
 
-            // Action buttons for business partner
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                when (appointment.status) {
-                    ServiceAppointmentStatus.PENDING -> {
-                        Button(
-                            onClick = onConfirm,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text("Confirm Booking", fontSize = 11.sp)
+            val actions = buildList {
+                if (appointment.canConfirmOrReject(nowKey)) {
+                    add(ServiceAppointmentStatus.CONFIRMED)
+                    add(ServiceAppointmentStatus.REJECTED)
+                }
+                if (appointment.canCancel(nowKey)) add(ServiceAppointmentStatus.CANCELLED) // FR 8.6
+                if (appointment.canMarkCompleted(nowKey)) add(ServiceAppointmentStatus.COMPLETED)
+                if (appointment.canMarkNoShow(nowKey)) add(ServiceAppointmentStatus.NO_SHOW)
+            }
+
+            if (actions.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    actions.forEach { status ->
+                        val label = when (status) {
+                            ServiceAppointmentStatus.CONFIRMED -> "Confirm"
+                            ServiceAppointmentStatus.REJECTED -> "Reject"
+                            ServiceAppointmentStatus.CANCELLED -> "Cancel"
+                            ServiceAppointmentStatus.COMPLETED -> "Completed"
+                            ServiceAppointmentStatus.NO_SHOW -> "No-Show"
+                            ServiceAppointmentStatus.PENDING -> ""
                         }
-                        OutlinedButton(
-                            onClick = onCancel,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                        ) {
-                            Text("Decline", fontSize = 11.sp)
+                        val positive = status == ServiceAppointmentStatus.CONFIRMED || status == ServiceAppointmentStatus.COMPLETED
+                        if (positive) {
+                            Button(onClick = { onStatusChange(status) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp)) {
+                                Text(label, fontSize = 11.sp)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { onStatusChange(status) },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                            ) {
+                                Text(label, fontSize = 11.sp)
+                            }
                         }
-                    }
-                    ServiceAppointmentStatus.CONFIRMED -> {
-                        Button(
-                            onClick = onComplete,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
-                        ) {
-                            Text("Mark Completed", fontSize = 11.sp)
-                        }
-                        OutlinedButton(
-                            onClick = onCancel,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                        ) {
-                            Text("Cancel", fontSize = 11.sp)
-                        }
-                    }
-                    else -> {
-                        Text(
-                            text = "Appointment ${appointment.status.label.lowercase()}",
-                            fontSize = 12.sp,
-                            color = Color.Gray,
-                            fontWeight = FontWeight.Medium
-                        )
                     }
                 }
+            } else if (appointment.status == ServiceAppointmentStatus.PENDING) {
+                // FR 8.9 - the database cancels it automatically
+                Text("Not confirmed before its start time - it is being cancelled automatically.", fontSize = 11.sp, color = Color.Gray)
             }
         }
     }

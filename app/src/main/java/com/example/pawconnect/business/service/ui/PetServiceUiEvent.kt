@@ -9,5 +9,7 @@ sealed interface PetServiceUiEvent {
     object OnServiceSavedHandled : PetServiceUiEvent
     data class OnDeleteService(val serviceId: String) : PetServiceUiEvent
     data class OnUpdateAppointmentStatus(val appointmentId: String, val status: ServiceAppointmentStatus) : PetServiceUiEvent
+    object OnCancelBookingsOutsideSchedule : PetServiceUiEvent // FR 7.4
+    object OnKeepBookingsOutsideSchedule : PetServiceUiEvent  // FR 7.4
     object OnDismissMessage : PetServiceUiEvent
 }
