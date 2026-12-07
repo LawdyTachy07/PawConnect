@@ -41,6 +41,7 @@ import com.example.pawconnect.user.adopt.data.AdoptionApplication
 import com.example.pawconnect.user.adopt.data.AdoptionNoteHelper
 import com.example.pawconnect.user.adopt.data.NotificationPrefs
 import com.example.pawconnect.user.adopt.data.Pet
+import com.example.pawconnect.user.adopt.data.getEffectivePickupAddress
 import com.example.pawconnect.user.adopt.logic.LifestyleCompatibilityMatcher
 import com.example.pawconnect.user.adopt.logic.UserAdoptViewModel
 import kotlinx.coroutines.delay
@@ -737,7 +738,7 @@ fun UserAdoptScreen(
                 ) {
                     Text("Notification Center", fontWeight = FontWeight.Bold)
                     if (activeNotifs.isNotEmpty()) {
-                        TextButton(
+                        IconButton(
                             onClick = {
                                 NotificationPrefs.clearAllNotifications(context, activeNotifs.map { it.id })
                                 clearedNotifIds = NotificationPrefs.getClearedNotificationIds(context)
@@ -952,8 +953,11 @@ private fun PetDetailModalSheet(
     onDismiss: () -> Unit,
     onInquireAdopt: () -> Unit
 ) {
+    val context = LocalContext.current
     var showFullImagePreview by rememberSaveable { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    val effectivePickup = remember(pet) { pet.getEffectivePickupAddress(context) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1051,10 +1055,10 @@ private fun PetDetailModalSheet(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = if (pet.shelterName.isNotBlank() && pet.shelterAddress.isNotBlank()) {
-                            "${pet.shelterName}\n${pet.shelterAddress}"
+                        text = if (pet.shelterName.isNotBlank()) {
+                            "${pet.shelterName}\n$effectivePickup"
                         } else {
-                            "PawConnect Shelter\nKuala Lumpur, Malaysia"
+                            "PawConnect Shelter\n$effectivePickup"
                         },
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.primary,
@@ -1079,7 +1083,7 @@ private fun PetDetailModalSheet(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Self-Pickup Only (No Delivery)",
+                                text = "Self-Pickup Location: $effectivePickup",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onTertiaryContainer
                             )
@@ -1284,7 +1288,7 @@ private fun FitBreakdownRow(label: String, score: Int) {
                 .height(6.dp)
                 .clip(CircleShape),
             color = MaterialTheme.colorScheme.primary,
- trackColor = MaterialTheme.colorScheme.surfaceVariant
+            trackColor = MaterialTheme.colorScheme.surfaceVariant
         )
     }
 }
@@ -1419,7 +1423,7 @@ private fun LifestyleQuizModal(
 }
 
 /**
- * Adoption Application Form Dialog (Create / Update) with Strict Input Validation & Dash Tolerance
+ * Adoption Application Form Dialog (Create / Update) with Strict Input Validation & Dash-Free Single Format
  */
 @Composable
 private fun AdoptionApplicationFormDialog(
@@ -1430,10 +1434,13 @@ private fun AdoptionApplicationFormDialog(
     onDismiss: () -> Unit,
     onSubmit: (applicantName: String, contactNo: String, notes: String) -> Unit
 ) {
+    val context = LocalContext.current
     val applicantName = existingApplication?.applicantName ?: currentUserName
+
+    val rawPhone = existingApplication?.contactNo ?: ""
     var contactNo by remember {
         mutableStateOf(
-            existingApplication?.contactNo ?: "0123456789"
+            if (rawPhone.isBlank() || rawPhone == "0123456789") "" else rawPhone
         )
     }
     var notes by remember {
@@ -1443,15 +1450,14 @@ private fun AdoptionApplicationFormDialog(
     }
     var selfPickupAgreed by remember { mutableStateOf(false) }
 
-    // Strict Malaysian phone number regex (10-11 digits starting with 01) with dash/space tolerance
+    // Strict Malaysian phone number regex (10-11 digits starting with 01, no dashes)
     val phoneRegex = remember { Regex("^01[0-9]{8,9}$") }
     val charRegex = remember { Regex("^[a-zA-Z0-9\\s.,!?'\"()\\-/]+$") }
     val wordsRegex = remember { Regex(".*[a-zA-Z]{2,}.*") }
 
-    val sanitizedPhoneDigits = contactNo.filter { it.isDigit() }
     val contactErrorText = when {
         contactNo.isBlank() -> "Contact number is required."
-        !sanitizedPhoneDigits.matches(phoneRegex) -> "Format: 0123456789 (10-11 digits, dashes allowed)."
+        !contactNo.trim().matches(phoneRegex) -> "Format: 0123456789 (10-11 digits, no dashes)"
         else -> null
     }
 
@@ -1467,7 +1473,7 @@ private fun AdoptionApplicationFormDialog(
     val isFormValid = contactErrorText == null && notesErrorText == null
 
     val sName = pet.shelterName.ifBlank { "the shelter" }
-    val sAddr = pet.shelterAddress.ifBlank { "Malaysian location" }
+    val effectivePickup = remember(pet) { pet.getEffectivePickupAddress(context) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1519,22 +1525,25 @@ private fun AdoptionApplicationFormDialog(
                     }
                 )
 
-                // Contact Number Field (Editable with dash tolerance)
+                // Contact Number Field (Single clean format without dashes)
                 OutlinedTextField(
                     value = contactNo,
                     onValueChange = { input ->
                         if (input.length <= 15) contactNo = input
                     },
                     label = { Text("Contact Number *") },
+                    placeholder = { Text("e.g. 0123456789") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    isError = contactErrorText != null,
+                    isError = contactErrorText != null && contactNo.isNotBlank(),
                     shape = RoundedCornerShape(12.dp),
                     supportingText = {
-                        if (contactErrorText != null) {
+                        if (contactErrorText != null && contactNo.isNotBlank()) {
                             Text(text = contactErrorText, color = MaterialTheme.colorScheme.error)
+                        } else if (contactNo.isBlank()) {
+                            Text(text = "Contact number is required.", color = MaterialTheme.colorScheme.error)
                         } else {
-                            Text("Pre-filled from your account (editable)", style = MaterialTheme.typography.labelSmall)
+                            Text("Format: 0123456789 (10-11 digits, no dashes)", style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 )
@@ -1579,7 +1588,7 @@ private fun AdoptionApplicationFormDialog(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Self-Pickup Only: I understand no delivery is provided and I can collect this pet in person at $sName ($sAddr).",
+                        text = "Self-Pickup Only: I understand no delivery is provided and I can collect this pet in person at $sName ($effectivePickup).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -1588,7 +1597,7 @@ private fun AdoptionApplicationFormDialog(
         },
         confirmButton = {
             Button(
-                onClick = { if (isFormValid && selfPickupAgreed) onSubmit(applicantName, sanitizedPhoneDigits, notes.trim()) },
+                onClick = { if (isFormValid && selfPickupAgreed) onSubmit(applicantName, contactNo.trim(), notes.trim()) },
                 enabled = isFormValid && selfPickupAgreed
             ) {
                 Text(if (existingApplication != null) "Save Changes" else "Submit Application")
@@ -1612,6 +1621,7 @@ private fun ApplicationDetailModalSheet(
     pet: Pet?,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     var showFullImagePreview by rememberSaveable { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -1629,7 +1639,7 @@ private fun ApplicationDetailModalSheet(
         ) {
             val petName = pet?.name ?: "Rescued Pet"
             val shelterName = pet?.shelterName?.ifBlank { "Shelter" } ?: "Shelter"
-            val shelterAddress = pet?.shelterAddress?.ifBlank { "Malaysia" } ?: "Malaysia"
+            val effectivePickup = remember(pet) { pet?.getEffectivePickupAddress(context) ?: "the shelter" }
 
             val applicantMsg = AdoptionNoteHelper.extractApplicantMessage(application.notes)
             val shelterNote = AdoptionNoteHelper.extractShelterNote(application.notes)
@@ -1727,7 +1737,7 @@ private fun ApplicationDetailModalSheet(
                     if (isApproved) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Self-Pickup Location: $shelterName ($shelterAddress)",
+                            text = "Self-Pickup Location: $shelterName ($effectivePickup)",
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                             color = statusFg
                         )
@@ -1807,7 +1817,8 @@ private fun ApplicationDetailModalSheet(
                         Text(text = "• Name: ${pet.name}", style = MaterialTheme.typography.bodyMedium)
                         Text(text = "• Breed / Species: ${pet.breed}", style = MaterialTheme.typography.bodyMedium)
                         Text(text = "• Age / Gender: ${pet.age} yrs • ${pet.gender}", style = MaterialTheme.typography.bodyMedium)
-                        Text(text = "• Shelter: ${pet.shelterName} (${pet.shelterAddress})", style = MaterialTheme.typography.bodyMedium)
+                        Text(text = "• Shelter: ${pet.shelterName}", style = MaterialTheme.typography.bodyMedium)
+                        Text(text = "• Designated Pickup: $effectivePickup", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -1873,6 +1884,7 @@ private fun MyApplicationsTab(
     onEdit: (AdoptionApplication) -> Unit,
     onWithdraw: (AdoptionApplication) -> Unit
 ) {
+    val context = LocalContext.current
     var selectedStatusFilter by rememberSaveable { mutableStateOf("All") }
 
     val filteredApplications = remember(applications, selectedStatusFilter) {
@@ -2078,9 +2090,9 @@ private fun MyApplicationsTab(
                                     }
                                     Spacer(modifier = Modifier.height(4.dp))
                                     val sName = pet?.shelterName?.ifBlank { "Shelter" } ?: "Shelter"
-                                    val sAddr = pet?.shelterAddress?.ifBlank { "Malaysia" } ?: "Malaysia"
+                                    val effectivePickup = pet?.getEffectivePickupAddress(context) ?: "the shelter"
                                     Text(
-                                        text = "Self-Pickup Location: $sName ($sAddr)",
+                                        text = "Self-Pickup Location: $sName ($effectivePickup)",
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                         color = Color(0xFF155724)
                                     )

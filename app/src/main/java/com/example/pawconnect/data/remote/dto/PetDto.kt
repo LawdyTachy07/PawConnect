@@ -22,5 +22,7 @@ data class PetDto(
     @SerialName("description") val description: String? = null,
     @SerialName("image_url") val imageUrl: String? = null,
     @SerialName("adoption_status") val adoptionStatus: String? = null,  // 'Available' (default), 'Pending', 'Adopted'
+    @SerialName("pet_area") val petArea: String? = null,
+    @SerialName("pickup_address") val pickupAddress: String? = null,
     @SerialName("created_at") val createdAt: String? = null  // set by database
 )

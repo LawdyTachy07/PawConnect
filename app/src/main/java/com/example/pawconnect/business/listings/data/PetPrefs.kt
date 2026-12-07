@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 
 /**
- * SharedPreferences helper to persist local pet metadata (activityLevel, idealSpace, healthStatus, description).
+ * SharedPreferences helper to persist local pet metadata (activityLevel, idealSpace, healthStatus, description, location, state, city, pickup location).
  */
 object PetPrefs {
     private const val PREF_NAME = "pawconnect_pet_prefs"
@@ -19,7 +19,12 @@ object PetPrefs {
         activityLevel: String,
         idealSpace: String,
         healthStatus: String,
-        description: String
+        description: String,
+        location: String = "",
+        state: String = "",
+        city: String = "",
+        useCustomPickup: Boolean = false,
+        customPickupAddress: String = ""
     ) {
         if (petKey.isBlank()) return
         getPrefs(context).edit().apply {
@@ -27,6 +32,11 @@ object PetPrefs {
             putString("${petKey}_space", idealSpace)
             putString("${petKey}_health", healthStatus)
             putString("${petKey}_desc", description)
+            if (location.isNotBlank()) putString("${petKey}_location", location)
+            if (state.isNotBlank()) putString("${petKey}_state", state)
+            if (city.isNotBlank()) putString("${petKey}_city", city)
+            putBoolean("${petKey}_use_custom_pickup", useCustomPickup)
+            putString("${petKey}_custom_pickup_address", customPickupAddress)
             apply()
         }
     }
@@ -45,5 +55,25 @@ object PetPrefs {
 
     fun getDescription(context: Context, petKey: String, defaultVal: String = ""): String {
         return getPrefs(context).getString("${petKey}_desc", defaultVal) ?: defaultVal
+    }
+
+    fun getLocation(context: Context, petKey: String, defaultVal: String = ""): String {
+        return getPrefs(context).getString("${petKey}_location", defaultVal) ?: defaultVal
+    }
+
+    fun getState(context: Context, petKey: String, defaultVal: String = "Selangor"): String {
+        return getPrefs(context).getString("${petKey}_state", defaultVal) ?: defaultVal
+    }
+
+    fun getCity(context: Context, petKey: String, defaultVal: String = "Petaling Jaya"): String {
+        return getPrefs(context).getString("${petKey}_city", defaultVal) ?: defaultVal
+    }
+
+    fun getUseCustomPickup(context: Context, petKey: String, defaultVal: Boolean = false): Boolean {
+        return getPrefs(context).getBoolean("${petKey}_use_custom_pickup", defaultVal)
+    }
+
+    fun getCustomPickupAddress(context: Context, petKey: String, defaultVal: String = ""): String {
+        return getPrefs(context).getString("${petKey}_custom_pickup_address", defaultVal) ?: defaultVal
     }
 }

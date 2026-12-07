@@ -37,6 +37,7 @@ import com.example.pawconnect.business.listings.data.PetLocationData.breedPreset
 import com.example.pawconnect.business.listings.data.PetLocationData.malaysiaCitiesMap
 import com.example.pawconnect.business.listings.data.PetLocationData.malaysiaStates
 import com.example.pawconnect.business.listings.data.PetPrefs
+import com.example.pawconnect.business.listings.data.PickupAddressHelper
 import com.example.pawconnect.user.adopt.data.Pet
 import java.io.File
 
@@ -47,6 +48,8 @@ import java.io.File
 @Composable
 fun AddEditPetScreen(
     initialPet: Pet? = null,
+    shelterState: String = "Selangor",
+    shelterCity: String = "Petaling Jaya",
     onDismiss: () -> Unit,
     onSave: (Pet, (Result<Unit>) -> Unit) -> Unit
 ) {
@@ -56,13 +59,60 @@ fun AddEditPetScreen(
     val initialActivity = if (initialPetKey.isNotBlank()) PetPrefs.getActivityLevel(context, initialPetKey, initialPet?.activityLevel ?: "Medium") else (initialPet?.activityLevel ?: "Medium")
     val initialSpace = if (initialPetKey.isNotBlank()) PetPrefs.getIdealSpace(context, initialPetKey, initialPet?.idealSpace ?: "Apartment") else (initialPet?.idealSpace ?: "Apartment")
     val initialHealth = if (initialPetKey.isNotBlank()) PetPrefs.getHealthStatus(context, initialPetKey, initialPet?.healthStatus ?: "Vaccinated • Neutered • Microchipped") else (initialPet?.healthStatus ?: "Vaccinated • Neutered • Microchipped")
-    val initialDesc = if (initialPetKey.isNotBlank()) PetPrefs.getDescription(context, initialPetKey, initialPet?.description ?: "") else (initialPet?.description ?: "")
 
-    // Parse initial location ($city, $state)
-    val parsedParts = initialPet?.location?.split(", ") ?: emptyList()
-    val initialSelectedState = parsedParts.getOrNull(1)?.takeIf { malaysiaStates.contains(it) } ?: "Selangor"
-    val initialSelectedCity = parsedParts.getOrNull(0)?.takeIf { (malaysiaCitiesMap[initialSelectedState] ?: emptyList()).contains(it) }
-        ?: (malaysiaCitiesMap[initialSelectedState]?.firstOrNull() ?: "Petaling Jaya")
+    // Parse and extract clean bio description and custom pickup address from cloud tag
+    val rawDesc = if (initialPetKey.isNotBlank()) PetPrefs.getDescription(context, initialPetKey, initialPet?.description ?: "") else (initialPet?.description ?: "")
+    val initialDesc = PickupAddressHelper.extractCleanDescription(rawDesc)
+
+    // Parse initial location (state & city) loaded directly from petArea, PetPrefs, or pet.location
+    val initialPetArea = initialPet?.petArea?.takeIf { it.isNotBlank() }
+        ?: initialPet?.location?.takeIf { it.isNotBlank() && !it.contains("No.") && it.contains(",") }
+        ?: if (initialPetKey.isNotBlank()) PetPrefs.getLocation(context, initialPetKey, "") else ""
+
+    val (parsedCity, parsedState) = if (!initialPetArea.isNullOrBlank() && initialPetArea.contains(",")) {
+        val parts = initialPetArea.split(",").map { it.trim() }
+        val cityPart = parts.getOrNull(0) ?: ""
+        val statePart = parts.getOrNull(1) ?: ""
+        cityPart to statePart
+    } else {
+        "" to ""
+    }
+
+    val savedState = if (initialPetKey.isNotBlank()) PetPrefs.getState(context, initialPetKey, "") else ""
+    val savedCity = if (initialPetKey.isNotBlank()) PetPrefs.getCity(context, initialPetKey, "") else ""
+
+    val initialSelectedState = when {
+        savedState.isNotBlank() && malaysiaStates.contains(savedState) -> savedState
+        parsedState.isNotBlank() && malaysiaStates.contains(parsedState) -> parsedState
+        else -> shelterState
+    }
+
+    val availableCitiesForState = malaysiaCitiesMap[initialSelectedState] ?: emptyList()
+
+    val (initialSelectedCity, initialCustomCity) = when {
+        savedCity.isNotBlank() && availableCitiesForState.contains(savedCity) && savedCity != "Other" -> savedCity to ""
+        savedCity.isNotBlank() && savedCity != "Other" -> "Other" to savedCity
+        parsedCity.isNotBlank() && availableCitiesForState.contains(parsedCity) && parsedCity != "Other" -> parsedCity to ""
+        parsedCity.isNotBlank() -> "Other" to parsedCity
+        else -> (availableCitiesForState.firstOrNull { it != "Other" } ?: shelterCity) to ""
+    }
+
+    val cloudPickupAddr = initialPet?.pickupAddress?.takeIf { it.isNotBlank() }
+    val initialUseCustomPickup = if (!cloudPickupAddr.isNullOrBlank()) {
+        true
+    } else if (initialPetKey.isNotBlank()) {
+        PetPrefs.getUseCustomPickup(context, initialPetKey, initialPet?.useCustomPickup ?: false)
+    } else {
+        initialPet?.useCustomPickup ?: false
+    }
+
+    val initialCustomPickupAddress = if (!cloudPickupAddr.isNullOrBlank()) {
+        cloudPickupAddr
+    } else if (initialPetKey.isNotBlank()) {
+        PetPrefs.getCustomPickupAddress(context, initialPetKey, initialPet?.customPickupAddress ?: "")
+    } else {
+        initialPet?.customPickupAddress ?: ""
+    }
 
     // Form fields state preserved across orientation changes
     var name by rememberSaveable { mutableStateOf(initialPet?.name ?: "") }
@@ -73,6 +123,9 @@ fun AddEditPetScreen(
     var activityLevel by rememberSaveable { mutableStateOf(initialActivity) }
     var selectedState by rememberSaveable { mutableStateOf(initialSelectedState) }
     var selectedCity by rememberSaveable { mutableStateOf(initialSelectedCity) }
+    var customCity by rememberSaveable { mutableStateOf(initialCustomCity) }
+    var useCustomPickup by rememberSaveable { mutableStateOf(initialUseCustomPickup) }
+    var customPickupAddress by rememberSaveable { mutableStateOf(initialCustomPickupAddress) }
     var description by rememberSaveable { mutableStateOf(initialDesc) }
     var status by rememberSaveable { mutableStateOf(initialPet?.status.takeIf { !it.isNullOrBlank() } ?: "Available") }
     var imageUrl by rememberSaveable { mutableStateOf(initialPet?.imageUrl ?: "") }
@@ -81,6 +134,18 @@ fun AddEditPetScreen(
     var isVaccinated by rememberSaveable { mutableStateOf(initialHealth.contains("Vaccinated")) }
     var isNeutered by rememberSaveable { mutableStateOf(initialHealth.contains("Neutered")) }
     var isMicrochipped by rememberSaveable { mutableStateOf(initialHealth.contains("Microchipped")) }
+
+    // Auto-Enforce Designated Pickup Point on Cross-Location Pets
+    val currentPetCity = if (selectedCity == "Other") customCity.trim() else selectedCity
+    val isCrossLocation = remember(selectedState, currentPetCity, shelterState, shelterCity) {
+        selectedState != shelterState || (currentPetCity.isNotBlank() && currentPetCity != shelterCity)
+    }
+
+    LaunchedEffect(isCrossLocation) {
+        if (isCrossLocation) {
+            useCustomPickup = true
+        }
+    }
 
     // Status options based on new vs edit listing
     val statusOptions = remember(initialPet) {
@@ -99,6 +164,9 @@ fun AddEditPetScreen(
 
     // Validations Regex & Conditions
     val nameRegex = remember { Regex("^[a-zA-Z\\s\\-']+$") }
+    val customCityRegex = remember { Regex("^[a-zA-Z0-9\\s.\\-]+$") }
+    val addressCharRegex = remember { Regex("^[a-zA-Z0-9\\s.,#/( )\\-]+$") }
+    val addressLettersRegex = remember { Regex(".*[a-zA-Z]{3,}.*") }
 
     val nameErrorText = when {
         name.isBlank() -> "Pet name is required."
@@ -112,10 +180,32 @@ fun AddEditPetScreen(
         else -> null
     }
 
+    val customCityErrorText = if (selectedCity == "Other") {
+        when {
+            customCity.isBlank() -> "City / Area name is required when 'Other' is selected."
+            customCity.trim().length < 2 -> "Minimum 2 characters required."
+            customCity.length > 30 -> "Maximum 30 characters allowed."
+            !customCity.trim().matches(customCityRegex) -> "Only letters, numbers, spaces, dots, and hyphens allowed."
+            else -> null
+        }
+    } else null
+
+    val pickupAddressErrorText = if (useCustomPickup) {
+        val trimmed = customPickupAddress.trim()
+        when {
+            customPickupAddress.isBlank() -> "Enter a valid address (min 10 chars, letters/numbers/basic punctuation only)"
+            trimmed.length < 10 -> "Enter a valid address (min 10 chars, letters/numbers/basic punctuation only)"
+            !trimmed.matches(addressLettersRegex) -> "Enter a valid address (min 10 chars, letters/numbers/basic punctuation only)"
+            !trimmed.matches(addressCharRegex) -> "Enter a valid address (min 10 chars, letters/numbers/basic punctuation only)"
+            customPickupAddress.length > 150 -> "Maximum 150 characters allowed."
+            else -> null
+        }
+    } else null
+
     // Mandatory Pet Photo when adding a new pet
     val photoErrorText = if (initialPet == null && imageUrl.isBlank()) "Pet photo is required." else null
 
-    val isFormValid = nameErrorText == null && breedErrorText == null && photoErrorText == null && description.length <= 1000
+    val isFormValid = nameErrorText == null && breedErrorText == null && photoErrorText == null && customCityErrorText == null && pickupAddressErrorText == null && description.length <= 1000
 
     // Gallery Picker Launcher
     val galleryLauncher = rememberLauncherForActivityResult(
@@ -154,7 +244,20 @@ fun AddEditPetScreen(
         if (isMicrochipped) healthTags.add("Microchipped")
 
         val healthString = healthTags.joinToString(" • ")
-        val locationString = "$selectedCity, $selectedState"
+        val resolvedCity = if (selectedCity == "Other") customCity.trim() else selectedCity
+        val resolvedAreaString = "$resolvedCity, $selectedState"
+        val cleanBio = description.trim()
+
+        val rawPickupAddress = customPickupAddress.trim()
+        val finalPickupAddress = if (useCustomPickup && rawPickupAddress.isNotBlank()) {
+            if (!rawPickupAddress.contains(selectedState, ignoreCase = true)) {
+                "$rawPickupAddress, $resolvedAreaString"
+            } else {
+                rawPickupAddress
+            }
+        } else {
+            null
+        }
 
         val petIdKey = initialPet?.id?.takeIf { it.isNotBlank() } ?: name.trim().lowercase()
         PetPrefs.savePetMetadata(
@@ -163,7 +266,12 @@ fun AddEditPetScreen(
             activityLevel = activityLevel,
             idealSpace = idealSpace,
             healthStatus = healthString,
-            description = description.trim()
+            description = cleanBio,
+            location = resolvedAreaString,
+            state = selectedState,
+            city = resolvedCity,
+            useCustomPickup = useCustomPickup,
+            customPickupAddress = finalPickupAddress ?: ""
         )
 
         val updatedPet = Pet(
@@ -178,8 +286,14 @@ fun AddEditPetScreen(
             imageUrl = imageUrl,
             idealSpace = idealSpace,
             activityLevel = activityLevel,
-            location = locationString,
-            description = description.trim()
+            location = resolvedAreaString,
+            description = cleanBio,
+            shelterName = initialPet?.shelterName ?: "PawConnect Shelter",
+            shelterAddress = initialPet?.shelterAddress ?: "",
+            petArea = resolvedAreaString,
+            pickupAddress = finalPickupAddress,
+            useCustomPickup = useCustomPickup,
+            customPickupAddress = finalPickupAddress ?: ""
         )
 
         onSave(updatedPet) { result ->
@@ -569,6 +683,7 @@ fun AddEditPetScreen(
                                     selectedState = st
                                     val availableCities = malaysiaCitiesMap[st] ?: emptyList()
                                     selectedCity = availableCities.firstOrNull() ?: ""
+                                    customCity = ""
                                     stateDropdownExpanded = false
                                 }
                             )
@@ -606,10 +721,114 @@ fun AddEditPetScreen(
                                 text = { Text(ct) },
                                 onClick = {
                                     selectedCity = ct
+                                    if (ct != "Other") customCity = ""
                                     cityDropdownExpanded = false
                                 }
                             )
                         }
+                    }
+                }
+
+                // Custom City Field revealed when "Other" is selected
+                if (selectedCity == "Other") {
+                    OutlinedTextField(
+                        value = customCity,
+                        onValueChange = {
+                            if (it.length <= 30) customCity = it
+                        },
+                        label = { Text("Specify City / Area *") },
+                        placeholder = { Text("e.g. Batu Kawan") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        enabled = !isSaving,
+                        isError = customCityErrorText != null && customCity.isNotBlank(),
+                        shape = RoundedCornerShape(12.dp),
+                        supportingText = {
+                            if (customCityErrorText != null && customCity.isNotBlank()) {
+                                Text(text = customCityErrorText, color = MaterialTheme.colorScheme.error)
+                            } else {
+                                Text("Type your exact town or city name", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    )
+                }
+
+                // Pickup Location Selection Section
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Self-Pickup Address Option",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                    )
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = !useCustomPickup,
+                            onClick = {
+                                if (!isCrossLocation) {
+                                    useCustomPickup = false
+                                    customPickupAddress = ""
+                                }
+                            },
+                            enabled = !isSaving && !isCrossLocation,
+                            label = {
+                                Text(
+                                    text = "Registered Shelter Address",
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            },
+                            colors = highContrastChipColors,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        FilterChip(
+                            selected = useCustomPickup,
+                            onClick = { useCustomPickup = true },
+                            enabled = !isSaving,
+                            label = {
+                                Text(
+                                    text = "Designated Pickup Point",
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            },
+                            colors = highContrastChipColors,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    if (isCrossLocation) {
+                        Text(
+                            text = "Pet location ($currentPetCity, $selectedState) differs from shelter location ($shelterCity, $shelterState) — enter the local pickup address",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    if (useCustomPickup) {
+                        OutlinedTextField(
+                            value = customPickupAddress,
+                            onValueChange = {
+                                if (it.length <= 150) customPickupAddress = it
+                            },
+                            label = { Text("Designated Pickup Address *") },
+                            placeholder = { Text("e.g. Batu Kawan Branch, 14110 Simpang Ampat, Penang") },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 2,
+                            maxLines = 3,
+                            enabled = !isSaving,
+                            isError = pickupAddressErrorText != null,
+                            shape = RoundedCornerShape(12.dp),
+                            supportingText = {
+                                if (pickupAddressErrorText != null) {
+                                    Text(text = pickupAddressErrorText, color = MaterialTheme.colorScheme.error)
+                                } else {
+                                    Text("Type exact branch or meetup address for adopters to collect", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        )
                     }
                 }
             }

@@ -1,5 +1,8 @@
 package com.example.pawconnect.user.adopt.data
 
+import android.content.Context
+import com.example.pawconnect.business.listings.data.PetPrefs
+
 /**
  * Represents a pet available for adoption.
  */
@@ -18,8 +21,30 @@ data class Pet(
     val location: String = "",
     val description: String = "",
     val shelterName: String = "",
-    val shelterAddress: String = ""
+    val shelterAddress: String = "",
+    val petArea: String? = null,
+    val pickupAddress: String? = null,
+    val useCustomPickup: Boolean = false,
+    val customPickupAddress: String = ""
 )
+
+/**
+ * Resolves effective pickup address: custom pickup address if set, else fallback shelter/business address.
+ */
+fun Pet.getEffectivePickupAddress(context: Context? = null): String {
+    val cloudPickup = pickupAddress?.takeIf { it.isNotBlank() }
+    if (cloudPickup != null) return cloudPickup
+
+    if (context != null && id.isNotBlank()) {
+        val useCustom = PetPrefs.getUseCustomPickup(context, id, useCustomPickup)
+        val customAddr = PetPrefs.getCustomPickupAddress(context, id, customPickupAddress)
+        if (useCustom && customAddr.isNotBlank()) return customAddr
+    } else if (useCustomPickup && customPickupAddress.isNotBlank()) {
+        return customPickupAddress
+    }
+
+    return if (shelterAddress.isNotBlank()) shelterAddress else if (location.isNotBlank()) location else "Malaysia"
+}
 
 /**
  * Represents an adopter's lifestyle profile used for compatibility matching.

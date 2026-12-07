@@ -3,6 +3,7 @@ package com.example.pawconnect.user.adopt.logic
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.pawconnect.business.listings.data.PickupAddressHelper
 import com.example.pawconnect.data.remote.UserSession
 import com.example.pawconnect.data.remote.dto.AdoptionApplicationDto
 import com.example.pawconnect.data.remote.dto.PetDto
@@ -435,12 +436,19 @@ class UserAdoptViewModel(
         }
 
         val filtered = petsWithScores.filter { (pet, score) ->
+            val effectivePickup = if (pet.useCustomPickup && pet.customPickupAddress.isNotBlank()) {
+                pet.customPickupAddress
+            } else {
+                pet.shelterAddress
+            }
+
             val matchesSearch = query.isEmpty() ||
                     pet.name.lowercase().contains(query) ||
                     pet.breed.lowercase().contains(query) ||
                     pet.location.lowercase().contains(query) ||
                     pet.shelterName.lowercase().contains(query) ||
-                    pet.shelterAddress.lowercase().contains(query)
+                    pet.shelterAddress.lowercase().contains(query) ||
+                    effectivePickup.lowercase().contains(query)
 
             val breedLower = pet.breed.lowercase()
             val isDog = breedLower.contains("dog") || breedLower.contains("retriever") || breedLower.contains("bulldog")
@@ -470,6 +478,10 @@ class UserAdoptViewModel(
         shelterAddress: String = "Kuala Lumpur, Malaysia",
         location: String = "Malaysia"
     ): Pet {
+        val rawDesc = description ?: ""
+        val cleanDesc = PickupAddressHelper.extractCleanDescription(rawDesc)
+        val cloudPickupAddr = PickupAddressHelper.extractCustomPickupAddress(rawDesc)
+
         return Pet(
             id = petId ?: "",
             businessId = businessId,
@@ -487,9 +499,11 @@ class UserAdoptViewModel(
             },
             activityLevel = "Medium",
             location = location,
-            description = description ?: "",
+            description = cleanDesc,
             shelterName = shelterName,
-            shelterAddress = shelterAddress
+            shelterAddress = shelterAddress,
+            useCustomPickup = !cloudPickupAddr.isNullOrBlank(),
+            customPickupAddress = cloudPickupAddr ?: ""
         )
     }
 

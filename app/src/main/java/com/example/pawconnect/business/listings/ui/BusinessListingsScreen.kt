@@ -34,6 +34,7 @@ import com.example.pawconnect.user.adopt.data.AdopterProfile
 import com.example.pawconnect.user.adopt.data.AdoptionApplication
 import com.example.pawconnect.user.adopt.data.AdoptionNoteHelper
 import com.example.pawconnect.user.adopt.data.Pet
+import com.example.pawconnect.user.adopt.data.getEffectivePickupAddress
 import com.example.pawconnect.user.adopt.logic.LifestyleCompatibilityMatcher
 
 /**
@@ -51,6 +52,8 @@ fun BusinessListingsScreen(
 
     val petListings by viewModel.petListings.collectAsState()
     val applications by viewModel.incomingApplications.collectAsState()
+    val shelterState by viewModel.shelterState.collectAsState()
+    val shelterCity by viewModel.shelterCity.collectAsState()
 
     LaunchedEffect(Unit) {
         viewModel.manualRefresh(context)
@@ -113,6 +116,8 @@ fun BusinessListingsScreen(
     if (showAddEditScreen) {
         AddEditPetScreen(
             initialPet = petToEdit,
+            shelterState = shelterState,
+            shelterCity = shelterCity,
             onDismiss = {
                 showAddEditScreen = false
                 editingPetId = null
@@ -521,7 +526,7 @@ fun BusinessListingsScreen(
 }
 
 /**
- * Pet Listing Catalogue Card
+ * Pet Listing Catalogue Card displaying Area and Pickup Address cleanly
  */
 @Composable
 private fun PetListingCard(
@@ -529,6 +534,9 @@ private fun PetListingCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val context = LocalContext.current
+    val effectivePickup = remember(pet) { pet.getEffectivePickupAddress(context) }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -605,12 +613,22 @@ private fun PetListingCard(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
 
                     Text(
-                        text = "Location: ${pet.location}",
+                        text = "Area: ${pet.location}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Text(
+                        text = "Pickup: $effectivePickup",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -871,10 +889,13 @@ private fun ApplicantDetailModalSheet(
     onApproveClick: () -> Unit,
     onRejectClick: () -> Unit
 ) {
+    val context = LocalContext.current
     var showFullImagePreview by rememberSaveable { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val petName = pet?.name ?: "Rescued Pet"
+    val effectivePickup = remember(pet) { pet?.getEffectivePickupAddress(context) ?: "the shelter" }
+
     val adopterProfile = remember(application) {
         AdopterProfile(
             housingType = application.housingType,
@@ -1019,6 +1040,7 @@ private fun ApplicantDetailModalSheet(
                     Text(text = "• Housing Type: ${application.housingType}", style = MaterialTheme.typography.bodyMedium)
                     Text(text = "• Daily Free Hours: ${application.dailyFreeHours} hours/day", style = MaterialTheme.typography.bodyMedium)
                     Text(text = "• Prior Experience: ${if (application.hasExperience) "Yes" else "First-time pet owner"}", style = MaterialTheme.typography.bodyMedium)
+                    Text(text = "• Designated Pickup: $effectivePickup", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.primary)
                 }
             }
 

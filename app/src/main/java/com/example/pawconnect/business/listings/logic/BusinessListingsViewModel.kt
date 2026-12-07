@@ -5,7 +5,9 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.pawconnect.business.listings.data.PetLocationData
 import com.example.pawconnect.business.listings.data.PetPrefs
+import com.example.pawconnect.business.listings.data.PickupAddressHelper
 import com.example.pawconnect.data.remote.UserSession
 import com.example.pawconnect.data.remote.dto.AdoptionApplicationDto
 import com.example.pawconnect.data.remote.dto.PetDto
@@ -43,6 +45,12 @@ class BusinessListingsViewModel(
 
     private val _rawApplicationDtos = MutableStateFlow<List<AdoptionApplicationDto>>(emptyList())
 
+    private val _shelterState = MutableStateFlow("Selangor")
+    val shelterState: StateFlow<String> = _shelterState.asStateFlow()
+
+    private val _shelterCity = MutableStateFlow("Petaling Jaya")
+    val shelterCity: StateFlow<String> = _shelterCity.asStateFlow()
+
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
@@ -79,6 +87,10 @@ class BusinessListingsViewModel(
                 val bId = resolveBusinessId() ?: UserSession.businessId ?: return@launch
                 val busDto = businessRepository.fetchBusinessById(bId)
                 val busAddress = busDto?.businessAddress ?: "Malaysia"
+
+                val (sState, sCity) = PetLocationData.resolveShelterStateAndCity(busAddress)
+                _shelterState.value = sState
+                _shelterCity.value = sCity
 
                 val petDtos = petRepository.fetchMyPets(bId)
                 _rawPetDtos.value = petDtos
@@ -139,6 +151,10 @@ class BusinessListingsViewModel(
                 val bId = resolveBusinessId() ?: UserSession.businessId ?: return@launch
                 val busDto = businessRepository.fetchBusinessById(bId)
                 val busAddress = busDto?.businessAddress ?: "Malaysia"
+
+                val (sState, sCity) = PetLocationData.resolveShelterStateAndCity(busAddress)
+                _shelterState.value = sState
+                _shelterCity.value = sCity
 
                 val petDtos = petRepository.fetchMyPets(bId)
                 _rawPetDtos.value = petDtos
@@ -251,6 +267,14 @@ class BusinessListingsViewModel(
                     else -> "Medium"
                 }
 
+                val finalPickup = if (pet.useCustomPickup && pet.customPickupAddress.isNotBlank()) {
+                    pet.customPickupAddress.trim()
+                } else {
+                    null
+                }
+
+                val areaString = pet.petArea?.takeIf { it.isNotBlank() } ?: pet.location.takeIf { it.isNotBlank() }
+
                 val dto = PetDto(
                     petId = pet.id.takeIf { !it.isNullOrBlank() },
                     businessId = bId,
@@ -258,13 +282,15 @@ class BusinessListingsViewModel(
                     animalType = animalType,
                     breed = pet.breed,
                     age = pet.age.toDouble(),
-                    gender = pet.gender.ifBlank { "Male" },
+                    gender = genderValidation(pet.gender),
                     size = size,
                     healthStatus = "Healthy",
                     vaccinationStatus = "Fully Vaccinated",
                     description = pet.description.trim().ifBlank { null },
                     imageUrl = finalImageUrl.ifBlank { null },
-                    adoptionStatus = pet.status
+                    adoptionStatus = pet.status,
+                    petArea = areaString,
+                    pickupAddress = finalPickup
                 )
 
                 val result = if (pet.id.isBlank()) {
@@ -290,6 +316,10 @@ class BusinessListingsViewModel(
                 _isLoading.value = false
             }
         }
+    }
+
+    private fun genderValidation(gender: String): String {
+        return if (gender.contains("Female", ignoreCase = true)) "Female" else "Male"
     }
 
     fun addPet(pet: Pet) {
@@ -410,8 +440,10 @@ class BusinessListingsViewModel(
 
     private fun PetDto.toUIModel(businessAddress: String = "Malaysia", context: Context? = null): Pet {
         val pId = petId ?: petName.lowercase()
-        val defaultHealth = "$healthStatus • $vaccinationStatus"
-        val savedHealth = if (context != null) PetPrefs.getHealthStatus(context, pId, defaultHealth) else defaultHealth
+        val rawDesc = description ?: ""
+        val cleanDesc = PickupAddressHelper.extractCleanDescription(rawDesc)
+
+        val savedHealth = if (context != null) PetPrefs.getHealthStatus(context, pId, "$healthStatus • $vaccinationStatus") else "$healthStatus • $vaccinationStatus"
         val savedSpace = if (context != null) PetPrefs.getIdealSpace(context, pId, when (size) {
             "Small" -> "Apartment"
             "Large" -> "House with Yard"
@@ -422,7 +454,18 @@ class BusinessListingsViewModel(
             else -> "Apartment"
         }
         val savedActivity = if (context != null) PetPrefs.getActivityLevel(context, pId, "Medium") else "Medium"
-        val savedDesc = if (context != null) PetPrefs.getDescription(context, pId, description ?: "") else (description ?: "")
+
+        val (sState, sCity) = PetLocationData.resolveShelterStateAndCity(businessAddress)
+        val fallbackArea = "$sCity, $sState"
+
+        val resolvedArea = petArea?.takeIf { it.isNotBlank() }
+            ?: if (context != null) PetPrefs.getLocation(context, pId, "") else ""
+        val finalArea = if (!resolvedArea.isNullOrBlank()) resolvedArea else fallbackArea
+
+        val resolvedPickup = pickupAddress?.takeIf { it.isNotBlank() }
+            ?: if (context != null) PetPrefs.getCustomPickupAddress(context, pId, "") else null
+
+        val useCustomPickup = !resolvedPickup.isNullOrBlank()
 
         return Pet(
             id = petId ?: "",
@@ -436,8 +479,14 @@ class BusinessListingsViewModel(
             imageUrl = imageUrl ?: "",
             idealSpace = savedSpace,
             activityLevel = savedActivity,
-            location = businessAddress,
-            description = savedDesc
+            location = finalArea,
+            description = cleanDesc,
+            shelterName = "PawConnect Shelter",
+            shelterAddress = businessAddress,
+            petArea = finalArea,
+            pickupAddress = resolvedPickup,
+            useCustomPickup = useCustomPickup,
+            customPickupAddress = resolvedPickup ?: ""
         )
     }
 
