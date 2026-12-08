@@ -7,10 +7,6 @@ import java.util.Locale
 /**
  * Helper object to encode and decode adoption reason strings formatted with structured shelter decision notes,
  * pickup deadlines, and physical handover status markers.
- * Delimiters:
- * - "\n[SHELTER_NOTE]: "
- * - "\n[PICKUP_DEADLINE]: " or "\n[PICKUP_ADDRESS_DEADLINE]: "
- * - "\n[HANDOVER_COMPLETED]"
  */
 object AdoptionNoteHelper {
     private const val TAG_SHELTER_NOTE = "\n[SHELTER_NOTE]: "

@@ -75,9 +75,10 @@ fun UserAdoptScreen(
 
     // Silent background polling every 5 seconds without showing loading spinners
     LaunchedEffect(Unit) {
+        viewModel.manualRefresh(context)
         while (isActive) {
             delay(5000L)
-            viewModel.silentRefresh()
+            viewModel.silentRefresh(context)
         }
     }
 
@@ -550,7 +551,7 @@ fun UserAdoptScreen(
                                                     pet = pet,
                                                     matchScore = score,
                                                     isFavorite = favoritePetIds.contains(pet.id),
-                                                    onFavoriteToggle = { viewModel.toggleFavorite(pet.id) },
+                                                    onFavoriteToggle = { viewModel.toggleFavorite(pet.id, context) },
                                                     onClick = { selectedPetIdForDetail = pet.id }
                                                 )
                                             }
@@ -712,6 +713,7 @@ fun UserAdoptScreen(
             confirmButton = {
                 Button(
                     onClick = {
+                        viewModel.hideApplicationHistory(app.id, context)
                         viewModel.withdrawApplication(app.id) { res ->
                             applicationToDeleteHistory = null
                             if (res.isFailure) {
@@ -782,7 +784,7 @@ fun UserAdoptScreen(
                             onClick = {
                                 NotificationPrefs.clearAllNotifications(context, activeNotifs.map { it.id })
                                 clearedNotifIds = NotificationPrefs.getClearedNotificationIds(context)
-                                viewModel.markNotificationsAsRead()
+                                viewModel.markNotificationsAsRead(context)
                             }
                         ) {
                             Icon(
@@ -813,7 +815,7 @@ fun UserAdoptScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        viewModel.markNotificationsAsRead()
+                                        viewModel.markNotificationsAsRead(context)
                                         showNotificationDialog = false
                                         selectedTabIndex = 1
                                     }
@@ -860,7 +862,7 @@ fun UserAdoptScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.markNotificationsAsRead()
+                        viewModel.markNotificationsAsRead(context)
                         showNotificationDialog = false
                     }
                 ) {
@@ -1094,16 +1096,14 @@ private fun PetDetailModalSheet(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(4.dp))
+                    val areaStr = pet.petArea?.takeIf { it.isNotBlank() } ?: pet.location
+                    val shelterStr = if (pet.shelterName.isNotBlank()) pet.shelterName else "PawConnect Shelter"
                     Text(
-                        text = if (pet.shelterName.isNotBlank()) {
-                            "${pet.shelterName}\n$effectivePickup"
-                        } else {
-                            "PawConnect Shelter\n$effectivePickup"
-                        },
+                        text = if (areaStr.isNotBlank()) "$shelterStr • Area: $areaStr" else shelterStr,
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.primary,
-                        maxLines = 3,
-                        overflow = TextOverflow.Clip
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
 
                     Spacer(modifier = Modifier.height(4.dp))
@@ -1859,6 +1859,17 @@ private fun ApplicationDetailModalSheet(
             }
 
             if (pet != null) {
+                val medicalTags = listOf("Vaccinated", "Neutered", "Microchipped").filter {
+                    pet.healthStatus.contains(it, ignoreCase = true)
+                }
+                val medicalSummary = if (medicalTags.isNotEmpty()) {
+                    medicalTags.joinToString(", ")
+                } else if (pet.healthStatus.isNotBlank() && !pet.healthStatus.equals("None", ignoreCase = true) && !pet.healthStatus.equals("Healthy", ignoreCase = true)) {
+                    pet.healthStatus
+                } else {
+                    "No medical records listed yet"
+                }
+
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer,
@@ -1869,6 +1880,10 @@ private fun ApplicationDetailModalSheet(
                         Text(text = "• Name: ${pet.name}", style = MaterialTheme.typography.bodyMedium)
                         Text(text = "• Breed / Species: ${pet.breed}", style = MaterialTheme.typography.bodyMedium)
                         Text(text = "• Age / Gender: ${pet.age} yrs • ${pet.gender}", style = MaterialTheme.typography.bodyMedium)
+                        Text(text = "• Region / Area: ${pet.petArea ?: pet.location}", style = MaterialTheme.typography.bodyMedium)
+                        Text(text = "• Ideal Housing Space: ${pet.idealSpace}", style = MaterialTheme.typography.bodyMedium)
+                        Text(text = "• Activity Level: ${pet.activityLevel}", style = MaterialTheme.typography.bodyMedium)
+                        Text(text = "• Health & Medical Status: $medicalSummary", style = MaterialTheme.typography.bodyMedium)
                         Text(text = "• Shelter: ${pet.shelterName}", style = MaterialTheme.typography.bodyMedium)
                         Text(text = "• Designated Pickup: $effectivePickup", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.primary)
                     }

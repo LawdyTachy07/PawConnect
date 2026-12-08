@@ -1,5 +1,6 @@
 package com.example.pawconnect.user.adopt.logic
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -15,6 +16,7 @@ import com.example.pawconnect.data.repository.PreferenceRepository
 import com.example.pawconnect.user.adopt.data.AdopterProfile
 import com.example.pawconnect.user.adopt.data.AdoptionApplication
 import com.example.pawconnect.user.adopt.data.AdoptionNoteHelper
+import com.example.pawconnect.user.adopt.data.NotificationPrefs
 import com.example.pawconnect.user.adopt.data.Pet
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +48,9 @@ class UserAdoptViewModel(
 
     private val _readNotificationAppIds = MutableStateFlow<Set<String>>(emptySet())
     val readNotificationAppIds: StateFlow<Set<String>> = _readNotificationAppIds.asStateFlow()
+
+    private val _hiddenHistoryAppIds = MutableStateFlow<Set<String>>(emptySet())
+    val hiddenHistoryAppIds: StateFlow<Set<String>> = _hiddenHistoryAppIds.asStateFlow()
 
     private val _pets = MutableStateFlow<List<Pet>>(emptyList())
     val pets: StateFlow<List<Pet>> = _pets.asStateFlow()
@@ -115,6 +120,7 @@ class UserAdoptViewModel(
                     )
                     val res = adoptionRepository.reviewApplication(updatedDto, approve = false)
                     if (res.isSuccess) {
+                        adoptionRepository.updateApplication(updatedDto)
                         val petDto = petDtos.find { it.petId == dto.petId }
                         if (petDto != null) {
                             petRepository.updatePet(petDto.copy(adoptionStatus = "Available"))
@@ -167,10 +173,19 @@ class UserAdoptViewModel(
         _applications.value = updatedApps
     }
 
-    fun silentRefresh() {
+    fun silentRefresh(context: Context? = null) {
         viewModelScope.launch {
             try {
-                resolveUserId()
+                val uid = resolveUserId() ?: UserSession.userId ?: ""
+                if (context != null && uid.isNotBlank()) {
+                    if (_favoritePetIds.value.isEmpty()) {
+                        _favoritePetIds.value = NotificationPrefs.getFavoritePetIds(context, uid)
+                    }
+                    if (_readNotificationAppIds.value.isEmpty()) {
+                        _readNotificationAppIds.value = NotificationPrefs.getReadNotificationIds(context, uid)
+                    }
+                    _hiddenHistoryAppIds.value = NotificationPrefs.getHiddenHistoryAppIds(context, uid)
+                }
 
                 val businesses = businessRepository.fetchBusinesses()
                 val businessMap = businesses.associateBy { it.businessId }
@@ -198,26 +213,29 @@ class UserAdoptViewModel(
                     val sName = bDto?.businessName ?: "PawConnect Shelter"
                     val sAddress = bDto?.businessAddress ?: "Kuala Lumpur, Malaysia"
                     val displayLoc = "$sName • $sAddress"
-                    dto.toUIModel(shelterName = sName, shelterAddress = sAddress, location = displayLoc)
+                    dto.toUIModel(shelterName = sName, shelterAddress = sAddress, location = displayLoc, context = context)
                 }
                 _allReferencedPets.value = mappedPets
                 _pets.value = mappedPets.filter { it.status.equals("Available", ignoreCase = true) }
 
                 val currentProfile = _adopterProfile.value
-                val mappedApps = refreshedAppDtos.map { dto ->
-                    val pet = mappedPets.find { it.id == dto.petId }
-                    val appProfile = AdopterProfile(
-                        housingType = dto.housingType,
-                        dailyFreeHours = currentProfile.dailyFreeHours,
-                        hasExperience = currentProfile.hasExperience
-                    )
-                    val score = if (pet != null) LifestyleCompatibilityMatcher.calculateMatchScore(appProfile, pet) else 85
-                    dto.toUIModel(
-                        matchScore = score,
-                        dailyFreeHours = currentProfile.dailyFreeHours,
-                        hasExperience = currentProfile.hasExperience
-                    )
-                }
+                val currentHidden = _hiddenHistoryAppIds.value
+                val mappedApps = refreshedAppDtos
+                    .filter { !currentHidden.contains(it.applicationId) }
+                    .map { dto ->
+                        val pet = mappedPets.find { it.id == dto.petId }
+                        val appProfile = AdopterProfile(
+                            housingType = dto.housingType,
+                            dailyFreeHours = currentProfile.dailyFreeHours,
+                            hasExperience = currentProfile.hasExperience
+                        )
+                        val score = if (pet != null) LifestyleCompatibilityMatcher.calculateMatchScore(appProfile, pet) else 85
+                        dto.toUIModel(
+                            matchScore = score,
+                            dailyFreeHours = currentProfile.dailyFreeHours,
+                            hasExperience = currentProfile.hasExperience
+                        )
+                    }
                 _applications.value = mappedApps
             } catch (e: Exception) {
                 Log.e("UserAdoptVM", "silentRefresh error: ${e.message}", e)
@@ -225,12 +243,21 @@ class UserAdoptViewModel(
         }
     }
 
-    fun manualRefresh() {
+    fun manualRefresh(context: Context? = null) {
         viewModelScope.launch {
             _isLoading.value = true
             _isRefreshing.value = true
             try {
-                resolveUserId()
+                val uid = resolveUserId() ?: UserSession.userId ?: ""
+                if (context != null && uid.isNotBlank()) {
+                    if (_favoritePetIds.value.isEmpty()) {
+                        _favoritePetIds.value = NotificationPrefs.getFavoritePetIds(context, uid)
+                    }
+                    if (_readNotificationAppIds.value.isEmpty()) {
+                        _readNotificationAppIds.value = NotificationPrefs.getReadNotificationIds(context, uid)
+                    }
+                    _hiddenHistoryAppIds.value = NotificationPrefs.getHiddenHistoryAppIds(context, uid)
+                }
 
                 val businesses = businessRepository.fetchBusinesses()
                 val businessMap = businesses.associateBy { it.businessId }
@@ -258,26 +285,29 @@ class UserAdoptViewModel(
                     val sName = bDto?.businessName ?: "PawConnect Shelter"
                     val sAddress = bDto?.businessAddress ?: "Kuala Lumpur, Malaysia"
                     val displayLoc = "$sName • $sAddress"
-                    dto.toUIModel(shelterName = sName, shelterAddress = sAddress, location = displayLoc)
+                    dto.toUIModel(shelterName = sName, shelterAddress = sAddress, location = displayLoc, context = context)
                 }
                 _allReferencedPets.value = mappedPets
                 _pets.value = mappedPets.filter { it.status.equals("Available", ignoreCase = true) }
 
                 val currentProfile = _adopterProfile.value
-                val mappedApps = refreshedAppDtos.map { dto ->
-                    val pet = mappedPets.find { it.id == dto.petId }
-                    val appProfile = AdopterProfile(
-                        housingType = dto.housingType,
-                        dailyFreeHours = currentProfile.dailyFreeHours,
-                        hasExperience = currentProfile.hasExperience
-                    )
-                    val score = if (pet != null) LifestyleCompatibilityMatcher.calculateMatchScore(appProfile, pet) else 85
-                    dto.toUIModel(
-                        matchScore = score,
-                        dailyFreeHours = currentProfile.dailyFreeHours,
-                        hasExperience = currentProfile.hasExperience
-                    )
-                }
+                val currentHidden = _hiddenHistoryAppIds.value
+                val mappedApps = refreshedAppDtos
+                    .filter { !currentHidden.contains(it.applicationId) }
+                    .map { dto ->
+                        val pet = mappedPets.find { it.id == dto.petId }
+                        val appProfile = AdopterProfile(
+                            housingType = dto.housingType,
+                            dailyFreeHours = currentProfile.dailyFreeHours,
+                            hasExperience = currentProfile.hasExperience
+                        )
+                        val score = if (pet != null) LifestyleCompatibilityMatcher.calculateMatchScore(appProfile, pet) else 85
+                        dto.toUIModel(
+                            matchScore = score,
+                            dailyFreeHours = currentProfile.dailyFreeHours,
+                            hasExperience = currentProfile.hasExperience
+                        )
+                    }
                 _applications.value = mappedApps
             } catch (e: Exception) {
                 Log.e("UserAdoptVM", "manualRefresh error: ${e.message}", e)
@@ -300,20 +330,39 @@ class UserAdoptViewModel(
         _selectedFilter.value = filter
     }
 
-    fun toggleFavorite(petId: String) {
-        _favoritePetIds.value = if (_favoritePetIds.value.contains(petId)) {
+    fun toggleFavorite(petId: String, context: Context? = null) {
+        val newFavs = if (_favoritePetIds.value.contains(petId)) {
             _favoritePetIds.value - petId
         } else {
             _favoritePetIds.value + petId
         }
+        _favoritePetIds.value = newFavs
+        if (context != null) {
+            val uid = UserSession.userId ?: ""
+            NotificationPrefs.saveFavoritePetIds(context, uid, newFavs)
+        }
     }
 
-    fun markNotificationsAsRead() {
+    fun markNotificationsAsRead(context: Context? = null) {
         val updatedIds = _applications.value
             .filter { it.status == "Approved" || it.status == "Rejected" }
             .map { it.id }
             .toSet()
-        _readNotificationAppIds.value = _readNotificationAppIds.value + updatedIds
+        val newRead = _readNotificationAppIds.value + updatedIds
+        _readNotificationAppIds.value = newRead
+        if (context != null) {
+            val uid = UserSession.userId ?: ""
+            NotificationPrefs.saveReadNotificationIds(context, uid, newRead)
+        }
+    }
+
+    fun hideApplicationHistory(appId: String, context: Context? = null) {
+        _hiddenHistoryAppIds.value = _hiddenHistoryAppIds.value + appId
+        _applications.value = _applications.value.filter { it.id != appId }
+        if (context != null) {
+            val uid = UserSession.userId ?: ""
+            NotificationPrefs.hideHistoryAppId(context, uid, appId)
+        }
     }
 
     fun hasPendingApplication(petId: String): Boolean {
@@ -521,14 +570,49 @@ class UserAdoptViewModel(
     private fun PetDto.toUIModel(
         shelterName: String = "PawConnect Shelter",
         shelterAddress: String = "Kuala Lumpur, Malaysia",
-        location: String = "Malaysia"
+        location: String = "Malaysia",
+        context: Context? = null
     ): Pet {
+        val pId = petId ?: petName.lowercase()
         val rawDesc = description ?: ""
         val cleanDesc = PickupAddressHelper.extractCleanDescription(rawDesc)
         val cloudPickupAddr = PickupAddressHelper.extractCustomPickupAddress(rawDesc)
+        val activityFromMeta = PickupAddressHelper.extractActivityLevel(rawDesc)
+        val healthFromMeta = PickupAddressHelper.extractHealthTags(rawDesc)
 
         val resolvedArea = petArea?.takeIf { it.isNotBlank() } ?: location
         val resolvedPickup = pickupAddress?.takeIf { it.isNotBlank() } ?: cloudPickupAddr
+
+        val activityFromDto = if (vaccinationStatus.startsWith("Activity:")) {
+            vaccinationStatus.removePrefix("Activity:").trim()
+        } else null
+        val activityLevel = activityFromMeta
+            ?: activityFromDto
+            ?: if (context != null) com.example.pawconnect.business.listings.data.PetPrefs.getActivityLevel(context, pId, "Medium") else "Medium"
+
+        val spaceFromDto = when (size) {
+            "Large" -> "House with Yard"
+            "Small" -> "Apartment"
+            else -> null
+        }
+        val fallbackSpace = when (size) {
+            "Small" -> "Apartment"
+            "Large" -> "House with Yard"
+            else -> "Apartment"
+        }
+        val idealSpace = spaceFromDto
+            ?: if (context != null) com.example.pawconnect.business.listings.data.PetPrefs.getIdealSpace(context, pId, fallbackSpace) else fallbackSpace
+
+        val rawHealth = healthStatus
+        val savedHealth = if (!healthFromMeta.isNullOrBlank() && !healthFromMeta.equals("None", ignoreCase = true) && !healthFromMeta.equals("Healthy", ignoreCase = true)) {
+            healthFromMeta
+        } else if (rawHealth.isNotBlank() && !rawHealth.equals("Healthy", ignoreCase = true) && !rawHealth.equals("None", ignoreCase = true)) {
+            rawHealth
+        } else if (context != null) {
+            com.example.pawconnect.business.listings.data.PetPrefs.getHealthStatus(context, pId, "")
+        } else {
+            ""
+        }
 
         return Pet(
             id = petId ?: "",
@@ -537,15 +621,11 @@ class UserAdoptViewModel(
             breed = breed ?: animalType,
             age = age.toInt(),
             gender = gender,
-            healthStatus = "$healthStatus • $vaccinationStatus",
+            healthStatus = savedHealth,
             status = adoptionStatus ?: "Available",
             imageUrl = imageUrl ?: "",
-            idealSpace = when (size) {
-                "Small" -> "Apartment"
-                "Large" -> "House with Yard"
-                else -> "Apartment"
-            },
-            activityLevel = "Medium",
+            idealSpace = idealSpace,
+            activityLevel = activityLevel,
             location = resolvedArea,
             description = cleanDesc,
             shelterName = shelterName,

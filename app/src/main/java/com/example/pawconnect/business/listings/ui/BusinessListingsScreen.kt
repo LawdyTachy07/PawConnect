@@ -466,6 +466,13 @@ fun BusinessListingsScreen(
             AdoptionNoteHelper.formatDeadline(previewDeadlineMillis) ?: ""
         }
 
+        val noteCharRegex = remember { Regex("^[a-zA-Z0-9\\s.,!?'\"()\\-/:]+$") }
+        val noteWordsRegex = remember { Regex(".*[a-zA-Z]{2,}.*") }
+
+        val isApprovalNoteValid = approvalNote.isBlank() || (
+            approvalNote.trim().matches(noteCharRegex) && approvalNote.trim().matches(noteWordsRegex)
+        )
+
         AlertDialog(
             onDismissRequest = { applicationToApprove = null },
             title = { Text("Approve Adoption & Set Pickup Deadline", fontWeight = FontWeight.Bold) },
@@ -517,7 +524,13 @@ fun BusinessListingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 2,
                         maxLines = 3,
-                        shape = RoundedCornerShape(12.dp)
+                        isError = !isApprovalNoteValid,
+                        shape = RoundedCornerShape(12.dp),
+                        supportingText = {
+                            if (!isApprovalNoteValid) {
+                                Text("Please enter valid text (at least 2 letters, no unsupported symbols).", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
                     )
                 }
             },
@@ -531,6 +544,7 @@ fun BusinessListingsScreen(
                         )
                         applicationToApprove = null
                     },
+                    enabled = isApprovalNoteValid,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
                     Text("Approve & Set Deadline")
@@ -554,7 +568,12 @@ fun BusinessListingsScreen(
         val combinedReason = remember(selectedReasonChip, customReasonText) {
             if (customReasonText.isNotBlank()) "$selectedReasonChip - $customReasonText" else selectedReasonChip
         }
-        val isReasonValid = combinedReason.length >= 5
+        val noteCharRegex = remember { Regex("^[a-zA-Z0-9\\s.,!?'\"()\\-/:]+$") }
+        val noteWordsRegex = remember { Regex(".*[a-zA-Z]{2,}.*") }
+        val isCustomReasonValid = customReasonText.isBlank() || (
+            customReasonText.trim().matches(noteCharRegex) && customReasonText.trim().matches(noteWordsRegex)
+        )
+        val isReasonValid = combinedReason.length >= 5 && isCustomReasonValid
 
         AlertDialog(
             onDismissRequest = { applicationToReject = null },
@@ -587,7 +606,13 @@ fun BusinessListingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 2,
                         maxLines = 4,
-                        shape = RoundedCornerShape(12.dp)
+                        isError = !isCustomReasonValid,
+                        shape = RoundedCornerShape(12.dp),
+                        supportingText = {
+                            if (!isCustomReasonValid) {
+                                Text("Please enter valid text (at least 2 letters, no unsupported symbols).", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
                     )
                 }
             },
@@ -1217,13 +1242,14 @@ private fun ApplicantDetailModalSheet(
                                 .weight(1f)
                                 .height(48.dp),
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.error,
                                 contentColor = MaterialTheme.colorScheme.onError
                             )
                         ) {
                             Text(
-                                text = "Mark No-Show",
+                                text = "Cancel Adoption",
                                 maxLines = 1,
                                 softWrap = false,
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
@@ -1236,6 +1262,7 @@ private fun ApplicantDetailModalSheet(
                                 .weight(1f)
                                 .height(48.dp),
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                         ) {
                             Text(

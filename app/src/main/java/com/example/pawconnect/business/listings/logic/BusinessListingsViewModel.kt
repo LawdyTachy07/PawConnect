@@ -102,6 +102,7 @@ class BusinessListingsViewModel(
                     )
                     val res = adoptionRepository.reviewApplication(updatedDto, approve = false)
                     if (res.isSuccess) {
+                        adoptionRepository.updateApplication(updatedDto)
                         val petDto = petDtos.find { it.petId == dto.petId }
                         if (petDto != null) {
                             petRepository.updatePet(petDto.copy(adoptionStatus = "Available"))
@@ -310,6 +311,20 @@ class BusinessListingsViewModel(
 
                 val areaString = pet.petArea?.takeIf { it.isNotBlank() } ?: pet.location.takeIf { it.isNotBlank() }
 
+                val bio = pet.description.trim()
+                val metaSuffix = "[META]: activity=${pet.activityLevel}|health=${pet.healthStatus}"
+                val fullDesc = if (bio.isNotBlank()) "$bio\n$metaSuffix" else metaSuffix
+
+                val vacStatus = if (pet.healthStatus.contains("Vaccinated", ignoreCase = true)) {
+                    "Fully Vaccinated"
+                } else {
+                    "Not Vaccinated"
+                }
+
+                val metaTag = "[META]: activity=${pet.activityLevel}|health=${pet.healthStatus}"
+                val cleanBio = pet.description.trim()
+                val encodedDescription = if (cleanBio.isNotBlank()) "$cleanBio\n$metaTag" else metaTag
+
                 val dto = PetDto(
                     petId = pet.id.takeIf { !it.isNullOrBlank() },
                     businessId = bId,
@@ -320,8 +335,8 @@ class BusinessListingsViewModel(
                     gender = genderValidation(pet.gender),
                     size = size,
                     healthStatus = "Healthy",
-                    vaccinationStatus = "Fully Vaccinated",
-                    description = pet.description.trim().ifBlank { null },
+                    vaccinationStatus = if (pet.healthStatus.contains("Vaccinated", ignoreCase = true)) "Fully Vaccinated" else "Not Vaccinated",
+                    description = encodedDescription,
                     imageUrl = finalImageUrl.ifBlank { null },
                     adoptionStatus = pet.status,
                     petArea = areaString,
@@ -369,18 +384,23 @@ class BusinessListingsViewModel(
         viewModelScope.launch {
             _isLoading.value = true
             try {
-                val petApps = _rawApplicationDtos.value.filter { it.petId == petId }
-                for (app in petApps) {
-                    if (app.applicationId != null) {
-                        adoptionRepository.withdrawApplication(app.applicationId)
-                    }
-                }
-
-                val result = petRepository.deletePet(petId)
-                if (result.isSuccess) {
+                val firstAttempt = petRepository.deletePet(petId)
+                if (firstAttempt.isSuccess) {
                     manualRefresh()
                 } else {
-                    _errorMessage.value = result.exceptionOrNull()?.message ?: "Failed to delete pet."
+                    val err = firstAttempt.exceptionOrNull()
+                    val petApps = _rawApplicationDtos.value.filter { it.petId == petId }
+                    for (app in petApps) {
+                        if (app.applicationId != null) {
+                            adoptionRepository.withdrawApplication(app.applicationId)
+                        }
+                    }
+                    val retryAttempt = petRepository.deletePet(petId)
+                    if (retryAttempt.isSuccess) {
+                        manualRefresh()
+                    } else {
+                        _errorMessage.value = retryAttempt.exceptionOrNull()?.message ?: err?.message ?: "Failed to delete pet."
+                    }
                 }
             } catch (e: Exception) {
                 Log.e("BusinessListingsVM", "deletePet error: ${e.message}", e)
@@ -418,6 +438,7 @@ class BusinessListingsViewModel(
                     val reviewRes = adoptionRepository.reviewApplication(updatedAppDto, approve = true)
 
                     if (reviewRes.isSuccess) {
+                        adoptionRepository.updateApplication(updatedAppDto)
                         val petDto = _rawPetDtos.value.find { it.petId == appDto.petId }
                         if (petDto != null) {
                             petRepository.updatePet(petDto.copy(adoptionStatus = "Adopted"))
@@ -436,7 +457,10 @@ class BusinessListingsViewModel(
                                 applicationStatus = "Rejected",
                                 adoptionReason = competingReason
                             )
-                            adoptionRepository.reviewApplication(rejectedDto, approve = false)
+                            val compRes = adoptionRepository.reviewApplication(rejectedDto, approve = false)
+                            if (compRes.isSuccess) {
+                                adoptionRepository.updateApplication(rejectedDto)
+                            }
                         }
 
                         manualRefresh()
@@ -506,13 +530,11 @@ class BusinessListingsViewModel(
 
                     val reviewRes = adoptionRepository.reviewApplication(updatedDto, approve = false)
                     if (reviewRes.isSuccess) {
-                        val petDto = _rawPetDtos.value.find { it.petId == appDto.petId }
-                        if (petDto != null) {
-                            petRepository.updatePet(petDto.copy(adoptionStatus = "Available"))
-                        }
+                        adoptionRepository.updateApplication(updatedDto)
+                        petRepository.updateAdoptionStatus(appDto.petId, "Available")
                         manualRefresh()
                     } else {
-                        _errorMessage.value = reviewRes.exceptionOrNull()?.message ?: "Failed to cancel no-show."
+                        _errorMessage.value = reviewRes.exceptionOrNull()?.message ?: "Failed to cancel adoption."
                     }
                 }
             } catch (e: Exception) {
@@ -535,6 +557,7 @@ class BusinessListingsViewModel(
                     val updatedDto = dto.copy(adoptionReason = encodedReason)
                     val result = adoptionRepository.reviewApplication(updatedDto, approve = false)
                     if (result.isSuccess) {
+                        adoptionRepository.updateApplication(updatedDto)
                         manualRefresh()
                     } else {
                         _errorMessage.value = result.exceptionOrNull()?.message ?: "Failed to reject application."
@@ -566,18 +589,39 @@ class BusinessListingsViewModel(
         val pId = petId ?: petName.lowercase()
         val rawDesc = description ?: ""
         val cleanDesc = PickupAddressHelper.extractCleanDescription(rawDesc)
+        val activityFromMeta = PickupAddressHelper.extractActivityLevel(rawDesc)
+        val healthFromMeta = PickupAddressHelper.extractHealthTags(rawDesc)
 
-        val savedHealth = if (context != null) PetPrefs.getHealthStatus(context, pId, "$healthStatus • $vaccinationStatus") else "$healthStatus • $vaccinationStatus"
-        val savedSpace = if (context != null) PetPrefs.getIdealSpace(context, pId, when (size) {
-            "Small" -> "Apartment"
+        val activityFromDto = if (vaccinationStatus.startsWith("Activity:")) {
+            vaccinationStatus.removePrefix("Activity:").trim()
+        } else null
+        val savedActivity = activityFromMeta
+            ?: activityFromDto
+            ?: if (context != null) PetPrefs.getActivityLevel(context, pId, "Medium") else "Medium"
+
+        val spaceFromDto = when (size) {
             "Large" -> "House with Yard"
-            else -> "Apartment"
-        }) else when (size) {
+            "Small" -> "Apartment"
+            else -> null
+        }
+        val fallbackSpace = when (size) {
             "Small" -> "Apartment"
             "Large" -> "House with Yard"
             else -> "Apartment"
         }
-        val savedActivity = if (context != null) PetPrefs.getActivityLevel(context, pId, "Medium") else "Medium"
+        val savedSpace = spaceFromDto
+            ?: if (context != null) PetPrefs.getIdealSpace(context, pId, fallbackSpace) else fallbackSpace
+
+        val rawHealth = healthStatus
+        val savedHealth = if (!healthFromMeta.isNullOrBlank() && !healthFromMeta.equals("None", ignoreCase = true) && !healthFromMeta.equals("Healthy", ignoreCase = true)) {
+            healthFromMeta
+        } else if (rawHealth.isNotBlank() && !rawHealth.equals("Healthy", ignoreCase = true) && !rawHealth.equals("None", ignoreCase = true)) {
+            rawHealth
+        } else if (context != null) {
+            PetPrefs.getHealthStatus(context, pId, "")
+        } else {
+            ""
+        }
 
         val (sState, sCity) = PetLocationData.resolveShelterStateAndCity(businessAddress)
         val fallbackArea = "$sCity, $sState"
