@@ -94,6 +94,37 @@ class UserAdoptViewModel(
         return null
     }
 
+    private suspend fun checkAndExpireDeadlines(
+        appDtos: List<AdoptionApplicationDto>,
+        petDtos: List<PetDto>
+    ) {
+        val now = System.currentTimeMillis()
+        for (dto in appDtos) {
+            if (dto.applicationStatus == "Approved") {
+                val isHandoverDone = AdoptionNoteHelper.extractIsHandoverCompleted(dto.adoptionReason)
+                val deadlineMillis = AdoptionNoteHelper.extractPickupDeadlineMillis(dto.adoptionReason)
+                if (!isHandoverDone && deadlineMillis != null && now > deadlineMillis) {
+                    val applicantMsg = AdoptionNoteHelper.extractApplicantMessage(dto.adoptionReason)
+                    val encodedReason = AdoptionNoteHelper.encode(
+                        applicantMessage = applicantMsg,
+                        shelterNote = "Automatically cancelled: Self-pickup deadline expired."
+                    )
+                    val updatedDto = dto.copy(
+                        applicationStatus = "Rejected",
+                        adoptionReason = encodedReason
+                    )
+                    val res = adoptionRepository.reviewApplication(updatedDto, approve = false)
+                    if (res.isSuccess) {
+                        val petDto = petDtos.find { it.petId == dto.petId }
+                        if (petDto != null) {
+                            petRepository.updatePet(petDto.copy(adoptionStatus = "Available"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun loadUserPreferences() {
         viewModelScope.launch {
             try {
@@ -146,7 +177,6 @@ class UserAdoptViewModel(
 
                 val availablePetDtos = petRepository.fetchAvailablePets()
                 val appDtos = adoptionRepository.fetchMyApplications()
-                _rawApplicationDtos.value = appDtos
 
                 val availablePetIds = availablePetDtos.mapNotNull { it.petId }.toSet()
                 val appPetIds = appDtos.map { it.petId }.distinct()
@@ -159,6 +189,10 @@ class UserAdoptViewModel(
                 val allPetDtos = availablePetDtos + missingPetDtos
                 _rawPetDtos.value = allPetDtos
 
+                checkAndExpireDeadlines(appDtos, allPetDtos)
+                val refreshedAppDtos = adoptionRepository.fetchMyApplications()
+                _rawApplicationDtos.value = refreshedAppDtos
+
                 val mappedPets = allPetDtos.map { dto ->
                     val bDto = businessMap[dto.businessId]
                     val sName = bDto?.businessName ?: "PawConnect Shelter"
@@ -170,7 +204,7 @@ class UserAdoptViewModel(
                 _pets.value = mappedPets.filter { it.status.equals("Available", ignoreCase = true) }
 
                 val currentProfile = _adopterProfile.value
-                val mappedApps = appDtos.map { dto ->
+                val mappedApps = refreshedAppDtos.map { dto ->
                     val pet = mappedPets.find { it.id == dto.petId }
                     val appProfile = AdopterProfile(
                         housingType = dto.housingType,
@@ -203,7 +237,6 @@ class UserAdoptViewModel(
 
                 val availablePetDtos = petRepository.fetchAvailablePets()
                 val appDtos = adoptionRepository.fetchMyApplications()
-                _rawApplicationDtos.value = appDtos
 
                 val availablePetIds = availablePetDtos.mapNotNull { it.petId }.toSet()
                 val appPetIds = appDtos.map { it.petId }.distinct()
@@ -216,6 +249,10 @@ class UserAdoptViewModel(
                 val allPetDtos = availablePetDtos + missingPetDtos
                 _rawPetDtos.value = allPetDtos
 
+                checkAndExpireDeadlines(appDtos, allPetDtos)
+                val refreshedAppDtos = adoptionRepository.fetchMyApplications()
+                _rawApplicationDtos.value = refreshedAppDtos
+
                 val mappedPets = allPetDtos.map { dto ->
                     val bDto = businessMap[dto.businessId]
                     val sName = bDto?.businessName ?: "PawConnect Shelter"
@@ -227,7 +264,7 @@ class UserAdoptViewModel(
                 _pets.value = mappedPets.filter { it.status.equals("Available", ignoreCase = true) }
 
                 val currentProfile = _adopterProfile.value
-                val mappedApps = appDtos.map { dto ->
+                val mappedApps = refreshedAppDtos.map { dto ->
                     val pet = mappedPets.find { it.id == dto.petId }
                     val appProfile = AdopterProfile(
                         housingType = dto.housingType,
@@ -377,7 +414,15 @@ class UserAdoptViewModel(
                 }
 
                 val existingShelterNote = AdoptionNoteHelper.extractShelterNote(existingDto.adoptionReason)
-                val updatedReason = AdoptionNoteHelper.encode(notes, existingShelterNote)
+                val existingDeadline = AdoptionNoteHelper.extractPickupDeadlineMillis(existingDto.adoptionReason)
+                val existingHandover = AdoptionNoteHelper.extractIsHandoverCompleted(existingDto.adoptionReason)
+
+                val updatedReason = AdoptionNoteHelper.encode(
+                    applicantMessage = notes,
+                    shelterNote = existingShelterNote,
+                    pickupDeadlineMillis = existingDeadline,
+                    isHandoverCompleted = existingHandover
+                )
 
                 val updatedDto = existingDto.copy(
                     applicantName = applicantName,
@@ -482,6 +527,9 @@ class UserAdoptViewModel(
         val cleanDesc = PickupAddressHelper.extractCleanDescription(rawDesc)
         val cloudPickupAddr = PickupAddressHelper.extractCustomPickupAddress(rawDesc)
 
+        val resolvedArea = petArea?.takeIf { it.isNotBlank() } ?: location
+        val resolvedPickup = pickupAddress?.takeIf { it.isNotBlank() } ?: cloudPickupAddr
+
         return Pet(
             id = petId ?: "",
             businessId = businessId,
@@ -498,12 +546,14 @@ class UserAdoptViewModel(
                 else -> "Apartment"
             },
             activityLevel = "Medium",
-            location = location,
+            location = resolvedArea,
             description = cleanDesc,
             shelterName = shelterName,
             shelterAddress = shelterAddress,
-            useCustomPickup = !cloudPickupAddr.isNullOrBlank(),
-            customPickupAddress = cloudPickupAddr ?: ""
+            petArea = resolvedArea,
+            pickupAddress = resolvedPickup,
+            useCustomPickup = !resolvedPickup.isNullOrBlank(),
+            customPickupAddress = resolvedPickup ?: ""
         )
     }
 

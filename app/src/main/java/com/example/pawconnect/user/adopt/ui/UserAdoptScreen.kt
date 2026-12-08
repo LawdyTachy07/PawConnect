@@ -6,8 +6,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -18,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -130,6 +133,7 @@ fun UserAdoptScreen(
     var petIdForApplication by rememberSaveable { mutableStateOf<String?>(null) }
     var editingApplicationId by rememberSaveable { mutableStateOf<String?>(null) }
     var applicationToWithdrawId by rememberSaveable { mutableStateOf<String?>(null) }
+    var applicationToDeleteHistory by remember { mutableStateOf<AdoptionApplication?>(null) }
     var viewingApplicationDetailId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val selectedPetForDetail = remember(selectedPetIdForDetail, pets, adopterProfile) {
@@ -573,6 +577,9 @@ fun UserAdoptScreen(
                             },
                             onWithdraw = { app ->
                                 applicationToWithdrawId = app.id
+                            },
+                            onDeleteHistory = { app ->
+                                applicationToDeleteHistory = app
                             }
                         )
                     }
@@ -662,7 +669,7 @@ fun UserAdoptScreen(
         )
     }
 
-    // Modal 5: Withdraw Application Confirmation Dialog
+    // Modal 5: Withdraw Application Confirmation Dialog (Pending)
     if (applicationToWithdraw != null) {
         val app = applicationToWithdraw
         AlertDialog(
@@ -692,7 +699,40 @@ fun UserAdoptScreen(
         )
     }
 
-    // Modal 6: Application Submission Confirmation Dialog (Stays on Adoptable Pets tab)
+    // Modal 6: Remove Application History Confirmation Dialog (Closed/Approved/Rejected)
+    if (applicationToDeleteHistory != null) {
+        val app = applicationToDeleteHistory!!
+        val pet = allReferencedPets.find { it.id == app.petId }
+        val petName = pet?.name ?: "Rescued Pet"
+
+        AlertDialog(
+            onDismissRequest = { applicationToDeleteHistory = null },
+            title = { Text("Remove Application History?", fontWeight = FontWeight.Bold) },
+            text = { Text("Remove this closed application record for $petName from your history?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.withdrawApplication(app.id) { res ->
+                            applicationToDeleteHistory = null
+                            if (res.isFailure) {
+                                errorMessage = res.exceptionOrNull()?.message ?: "Failed to remove application history."
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Remove History")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { applicationToDeleteHistory = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Modal 7: Application Submission Confirmation Dialog (Stays on Adoptable Pets tab)
     if (submitSuccessPetName != null) {
         AlertDialog(
             onDismissRequest = { submitSuccessPetName = null },
@@ -708,7 +748,7 @@ fun UserAdoptScreen(
         )
     }
 
-    // Modal 7: Error Dialog
+    // Modal 8: Error Dialog
     if (errorMessage != null) {
         AlertDialog(
             onDismissRequest = { errorMessage = null },
@@ -722,7 +762,7 @@ fun UserAdoptScreen(
         )
     }
 
-    // Modal 8: Adoption Application Status Notifications Dialog (FIFO 15 Cap & SharedPreferences Clearing)
+    // Modal 9: Adoption Application Status Notifications Dialog (FIFO 15 Cap & SharedPreferences Clearing)
     if (showNotificationDialog) {
         val activeNotifs = applications
             .filter { (it.status == "Approved" || it.status == "Rejected") && !clearedNotifIds.contains(it.id) }
@@ -1643,6 +1683,9 @@ private fun ApplicationDetailModalSheet(
 
             val applicantMsg = AdoptionNoteHelper.extractApplicantMessage(application.notes)
             val shelterNote = AdoptionNoteHelper.extractShelterNote(application.notes)
+            val deadlineMillis = AdoptionNoteHelper.extractPickupDeadlineMillis(application.notes)
+            val isHandoverDone = AdoptionNoteHelper.extractIsHandoverCompleted(application.notes)
+            val formattedDL = AdoptionNoteHelper.formatDeadline(deadlineMillis)
 
             // Header Row with Title & Top-Right Close Button
             Row(
@@ -1730,7 +1773,7 @@ private fun ApplicationDetailModalSheet(
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text(
-                        text = "Status: ${application.status}",
+                        text = if (isApproved && isHandoverDone) "Status: Approved (Adoption Completed • Pet Picked Up)" else "Status: ${application.status}",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = statusFg
                     )
@@ -1741,6 +1784,14 @@ private fun ApplicationDetailModalSheet(
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                             color = statusFg
                         )
+                        if (!isHandoverDone && formattedDL != null) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Collect Before: $formattedDL",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                color = statusFg
+                            )
+                        }
                     }
                 }
             }
@@ -1780,6 +1831,7 @@ private fun ApplicationDetailModalSheet(
                     )
                     val noteText = when {
                         !shelterNote.isNullOrBlank() -> shelterNote
+                        isApproved && !isHandoverDone && formattedDL != null -> "Please collect $petName before $formattedDL at $shelterName ($effectivePickup)."
                         isApproved -> "Congratulations! Your application has been approved. Please contact the shelter for self-pickup arrangements."
                         isRejected -> "No additional note provided by the shelter."
                         else -> "Pending shelter review."
@@ -1875,6 +1927,7 @@ private fun ApplicationDetailModalSheet(
 /**
  * My Applications Tab View with 64.dp Pet Thumbnails and Horizontally Scrollable Filter Row
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MyApplicationsTab(
     applications: List<AdoptionApplication>,
@@ -1882,7 +1935,8 @@ private fun MyApplicationsTab(
     adopterProfile: AdopterProfile,
     onCardClick: (AdoptionApplication) -> Unit,
     onEdit: (AdoptionApplication) -> Unit,
-    onWithdraw: (AdoptionApplication) -> Unit
+    onWithdraw: (AdoptionApplication) -> Unit,
+    onDeleteHistory: (AdoptionApplication) -> Unit
 ) {
     val context = LocalContext.current
     var selectedStatusFilter by rememberSaveable { mutableStateOf("All") }
@@ -1954,11 +2008,21 @@ private fun MyApplicationsTab(
             items(filteredApplications, key = { it.id }) { app ->
                 val pet = pets.find { it.id == app.petId }
                 val petName = pet?.name ?: "Rescued Pet"
+                val isClosed = app.status == "Approved" || app.status == "Rejected"
 
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onCardClick(app) },
+                        .combinedClickable(
+                            onClick = { onCardClick(app) },
+                            onLongClick = {
+                                if (isClosed) {
+                                    onDeleteHistory(app)
+                                } else if (app.status == "Pending") {
+                                    onWithdraw(app)
+                                }
+                            }
+                        ),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
@@ -2002,7 +2066,7 @@ private fun MyApplicationsTab(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Application for $petName",
+                                        text = petName,
                                         modifier = Modifier
                                             .weight(1f)
                                             .padding(end = 6.dp),
@@ -2012,25 +2076,42 @@ private fun MyApplicationsTab(
                                         overflow = TextOverflow.Ellipsis
                                     )
 
-                                    // Fixed Single-Line Status Pill
-                                    val (badgeBg, badgeFg) = when (app.status) {
-                                        "Approved" -> Color(0xFFD4EDDA) to Color(0xFF155724)
-                                        "Rejected" -> Color(0xFFF8D7DA) to Color(0xFF721C24)
-                                        else -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        // Fixed Single-Line Status Pill
+                                        val (badgeBg, badgeFg) = when (app.status) {
+                                            "Approved" -> Color(0xFFD4EDDA) to Color(0xFF155724)
+                                            "Rejected" -> Color(0xFFF8D7DA) to Color(0xFF721C24)
+                                            else -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+                                        }
 
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = badgeBg
-                                    ) {
-                                        Text(
-                                            text = app.status,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = badgeFg,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = badgeBg
+                                        ) {
+                                            Text(
+                                                text = app.status,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = badgeFg,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+
+                                        if (isClosed) {
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            IconButton(
+                                                onClick = { onDeleteHistory(app) },
+                                                modifier = Modifier.size(28.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.DeleteOutline,
+                                                    contentDescription = "Remove History",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
 
@@ -2068,6 +2149,10 @@ private fun MyApplicationsTab(
                         // Highlighted Callout Boxes for Approved & Rejected Application Statuses
                         if (app.status == "Approved") {
                             Spacer(modifier = Modifier.height(10.dp))
+                            val isHandoverDone = AdoptionNoteHelper.extractIsHandoverCompleted(app.notes)
+                            val deadlineMillis = AdoptionNoteHelper.extractPickupDeadlineMillis(app.notes)
+                            val formattedDL = AdoptionNoteHelper.formatDeadline(deadlineMillis)
+
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = Color(0xFFD4EDDA),
@@ -2083,7 +2168,7 @@ private fun MyApplicationsTab(
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "Congratulations! Your adoption application has been approved by the shelter.",
+                                            text = if (isHandoverDone) "Adoption Completed • Pet Picked Up 🎉" else "Congratulations! Your adoption application has been approved by the shelter.",
                                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                                             color = Color(0xFF155724)
                                         )
@@ -2096,6 +2181,15 @@ private fun MyApplicationsTab(
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                         color = Color(0xFF155724)
                                     )
+
+                                    if (!isHandoverDone && formattedDL != null) {
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = "Collect Before: $formattedDL",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = Color(0xFF155724)
+                                        )
+                                    }
                                 }
                             }
                         } else if (app.status == "Rejected") {

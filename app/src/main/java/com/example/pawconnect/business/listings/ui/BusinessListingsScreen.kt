@@ -90,6 +90,7 @@ fun BusinessListingsScreen(
     var applicationToApprove by remember { mutableStateOf<AdoptionApplication?>(null) }
     var applicationToReject by remember { mutableStateOf<AdoptionApplication?>(null) }
     var applicationToDelete by remember { mutableStateOf<AdoptionApplication?>(null) }
+    var applicationToCancelNoShow by remember { mutableStateOf<AdoptionApplication?>(null) }
     var petToDelete by remember { mutableStateOf<Pet?>(null) }
 
     val pendingAppsCount = applications.count { it.status == "Pending" }
@@ -353,6 +354,14 @@ fun BusinessListingsScreen(
             onRejectClick = {
                 applicationToReject = app
                 viewingApplicationId = null
+            },
+            onConfirmHandover = {
+                viewModel.confirmHandover(app.id)
+                viewingApplicationId = null
+            },
+            onCancelNoShowClick = {
+                applicationToCancelNoShow = app
+                viewingApplicationId = null
             }
         )
     }
@@ -408,28 +417,102 @@ fun BusinessListingsScreen(
         )
     }
 
-    // Modal 4: Approve Application Confirmation Dialog with Optional Pickup Note
+    // Modal 4: Cancel Approved Application No-Show Confirmation Dialog
+    if (applicationToCancelNoShow != null) {
+        val app = applicationToCancelNoShow!!
+        AlertDialog(
+            onDismissRequest = { applicationToCancelNoShow = null },
+            title = { Text("Cancel Approved Adoption?", fontWeight = FontWeight.Bold) },
+            text = { Text("Are you sure you want to cancel ${app.applicantName}'s approved application? The application will be marked as Rejected and the pet will automatically be relisted as Available.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.cancelApprovedNoShow(app.id)
+                        applicationToCancelNoShow = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Cancel Adoption")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { applicationToCancelNoShow = null }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+    // Modal 5: Approve Application Confirmation Dialog with Pickup Deadline Presets
     if (applicationToApprove != null) {
         val app = applicationToApprove!!
         val pet = petListings.find { it.id == app.petId }
         val petName = pet?.name ?: "Rescued Pet"
+
+        var selectedPresetHours by remember { mutableIntStateOf(48) }
         var approvalNote by remember { mutableStateOf("") }
+
+        val presetOptions = listOf(
+            "24 Hours" to 24,
+            "48 Hours" to 48,
+            "3 Days" to 72,
+            "7 Days" to 168
+        )
+
+        val previewDeadlineMillis = remember(selectedPresetHours) {
+            System.currentTimeMillis() + (selectedPresetHours * 3600_000L)
+        }
+        val formattedPreview = remember(previewDeadlineMillis) {
+            AdoptionNoteHelper.formatDeadline(previewDeadlineMillis) ?: ""
+        }
 
         AlertDialog(
             onDismissRequest = { applicationToApprove = null },
-            title = { Text("Confirm Approval", fontWeight = FontWeight.Bold) },
+            title = { Text("Approve Adoption & Set Pickup Deadline", fontWeight = FontWeight.Bold) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Are you sure you want to approve ${app.applicantName}'s application for $petName? Approving will set the application status to Approved and mark $petName as Adopted."
+                        text = "Approving ${app.applicantName}'s request for $petName. Please select a self-pickup deadline:",
+                        style = MaterialTheme.typography.bodySmall
                     )
+
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        presetOptions.forEach { (label, hours) ->
+                            FilterChip(
+                                selected = selectedPresetHours == hours,
+                                onClick = { selectedPresetHours = hours },
+                                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = "Pickup Deadline Preview:",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = formattedPreview,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+
                     OutlinedTextField(
                         value = approvalNote,
                         onValueChange = { approvalNote = it },
-                        label = { Text("Optional Pickup Instructions / Note") },
+                        label = { Text("Optional Pickup Note / Instructions") },
                         placeholder = { Text("e.g. Please collect between 10am-5pm.") },
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 2,
@@ -441,12 +524,16 @@ fun BusinessListingsScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.approveApplication(app.id, approvalNote)
+                        viewModel.approveApplication(
+                            applicationId = app.id,
+                            pickupDeadlineHours = selectedPresetHours,
+                            note = approvalNote
+                        )
                         applicationToApprove = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
-                    Text("Approve Application")
+                    Text("Approve & Set Deadline")
                 }
             },
             dismissButton = {
@@ -457,7 +544,7 @@ fun BusinessListingsScreen(
         )
     }
 
-    // Modal 5: Reject Application Confirmation Dialog with Quick-Select Reason Chips & Custom Notes Input
+    // Modal 6: Reject Application Confirmation Dialog with Quick-Select Reason Chips & Custom Notes Input
     if (applicationToReject != null) {
         val app = applicationToReject!!
         var selectedReasonChip by remember { mutableStateOf("Location too far for self-pickup") }
@@ -714,6 +801,8 @@ private fun AdoptionRequestCard(
 ) {
     val petName = pet?.name ?: "Rescued Pet"
     val applicantMsg = AdoptionNoteHelper.extractApplicantMessage(application.notes)
+    val deadlineMillis = AdoptionNoteHelper.extractPickupDeadlineMillis(application.notes)
+    val isApproved = application.status == "Approved"
 
     Card(
         modifier = Modifier
@@ -808,6 +897,16 @@ private fun AdoptionRequestCard(
                 )
             }
 
+            if (isApproved && deadlineMillis != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                val formattedDL = AdoptionNoteHelper.formatDeadline(deadlineMillis)
+                Text(
+                    text = "Pickup Deadline: $formattedDL",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
             Spacer(modifier = Modifier.height(12.dp))
 
             val (statusBg, statusFg) = when (application.status) {
@@ -878,7 +977,7 @@ private fun AdoptionRequestCard(
 }
 
 /**
- * Enriched Applicant Detail Modal Sheet displaying Pet Photo + Zoom, Top Close Button & skipPartiallyExpanded = true
+ * Enriched Applicant Detail Modal Sheet displaying Pet Photo + Zoom, Handover/No-Show Controls & skipPartiallyExpanded = true
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -887,7 +986,9 @@ private fun ApplicantDetailModalSheet(
     pet: Pet?,
     onDismiss: () -> Unit,
     onApproveClick: () -> Unit,
-    onRejectClick: () -> Unit
+    onRejectClick: () -> Unit,
+    onConfirmHandover: () -> Unit,
+    onCancelNoShowClick: () -> Unit
 ) {
     val context = LocalContext.current
     var showFullImagePreview by rememberSaveable { mutableStateOf(false) }
@@ -906,6 +1007,8 @@ private fun ApplicantDetailModalSheet(
 
     val applicantMsg = AdoptionNoteHelper.extractApplicantMessage(application.notes)
     val shelterNote = AdoptionNoteHelper.extractShelterNote(application.notes)
+    val deadlineMillis = AdoptionNoteHelper.extractPickupDeadlineMillis(application.notes)
+    val isHandoverCompleted = AdoptionNoteHelper.extractIsHandoverCompleted(application.notes)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1041,6 +1144,15 @@ private fun ApplicantDetailModalSheet(
                     Text(text = "• Daily Free Hours: ${application.dailyFreeHours} hours/day", style = MaterialTheme.typography.bodyMedium)
                     Text(text = "• Prior Experience: ${if (application.hasExperience) "Yes" else "First-time pet owner"}", style = MaterialTheme.typography.bodyMedium)
                     Text(text = "• Designated Pickup: $effectivePickup", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.primary)
+
+                    if (application.status == "Approved" && deadlineMillis != null) {
+                        val formattedDL = AdoptionNoteHelper.formatDeadline(deadlineMillis)
+                        Text(
+                            text = "• Pickup Deadline: $formattedDL",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
 
@@ -1068,7 +1180,74 @@ private fun ApplicantDetailModalSheet(
                 }
             }
 
-            if (application.status == "Pending") {
+            // Handover & No-Show Controls for Approved applications
+            if (application.status == "Approved") {
+                if (isHandoverCompleted) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFFD4EDDA),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = Color(0xFF155724),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Handover Completed • Pet Picked Up",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = Color(0xFF155724)
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Button(
+                            onClick = onCancelNoShowClick,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError
+                            )
+                        ) {
+                            Text(
+                                text = "Mark No-Show",
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+
+                        Button(
+                            onClick = onConfirmHandover,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                        ) {
+                            Text(
+                                text = "Confirm Pickup",
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
+                }
+            } else if (application.status == "Pending") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)

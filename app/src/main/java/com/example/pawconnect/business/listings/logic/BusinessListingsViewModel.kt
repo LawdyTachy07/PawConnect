@@ -81,6 +81,37 @@ class BusinessListingsViewModel(
         return null
     }
 
+    private suspend fun checkAndExpireDeadlines(
+        appDtos: List<AdoptionApplicationDto>,
+        petDtos: List<PetDto>
+    ) {
+        val now = System.currentTimeMillis()
+        for (dto in appDtos) {
+            if (dto.applicationStatus == "Approved") {
+                val isHandoverDone = AdoptionNoteHelper.extractIsHandoverCompleted(dto.adoptionReason)
+                val deadlineMillis = AdoptionNoteHelper.extractPickupDeadlineMillis(dto.adoptionReason)
+                if (!isHandoverDone && deadlineMillis != null && now > deadlineMillis) {
+                    val applicantMsg = AdoptionNoteHelper.extractApplicantMessage(dto.adoptionReason)
+                    val encodedReason = AdoptionNoteHelper.encode(
+                        applicantMessage = applicantMsg,
+                        shelterNote = "Automatically cancelled: Self-pickup deadline expired."
+                    )
+                    val updatedDto = dto.copy(
+                        applicationStatus = "Rejected",
+                        adoptionReason = encodedReason
+                    )
+                    val res = adoptionRepository.reviewApplication(updatedDto, approve = false)
+                    if (res.isSuccess) {
+                        val petDto = petDtos.find { it.petId == dto.petId }
+                        if (petDto != null) {
+                            petRepository.updatePet(petDto.copy(adoptionStatus = "Available"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun silentRefresh(context: Context? = null) {
         viewModelScope.launch {
             try {
@@ -98,9 +129,11 @@ class BusinessListingsViewModel(
                 _petListings.value = mappedPets
 
                 val appDtos = adoptionRepository.fetchBusinessApplications(bId)
-                _rawApplicationDtos.value = appDtos
+                checkAndExpireDeadlines(appDtos, petDtos)
+                val refreshedAppDtos = adoptionRepository.fetchBusinessApplications(bId)
+                _rawApplicationDtos.value = refreshedAppDtos
 
-                val mappedApps = appDtos.map { dto ->
+                val mappedApps = refreshedAppDtos.map { dto ->
                     val pet = mappedPets.find { it.id == dto.petId }
                     val pref = preferenceRepository.fetchPreferenceByUserId(dto.userId)
                     val userDto = businessRepository.fetchUserById(dto.userId)
@@ -162,9 +195,11 @@ class BusinessListingsViewModel(
                 _petListings.value = mappedPets
 
                 val appDtos = adoptionRepository.fetchBusinessApplications(bId)
-                _rawApplicationDtos.value = appDtos
+                checkAndExpireDeadlines(appDtos, petDtos)
+                val refreshedAppDtos = adoptionRepository.fetchBusinessApplications(bId)
+                _rawApplicationDtos.value = refreshedAppDtos
 
-                val mappedApps = appDtos.map { dto ->
+                val mappedApps = refreshedAppDtos.map { dto ->
                     val pet = mappedPets.find { it.id == dto.petId }
                     val pref = preferenceRepository.fetchPreferenceByUserId(dto.userId)
                     val userDto = businessRepository.fetchUserById(dto.userId)
@@ -356,15 +391,29 @@ class BusinessListingsViewModel(
         }
     }
 
-    fun approveApplication(applicationId: String, note: String = "") {
+    fun approveApplication(
+        applicationId: String,
+        pickupDeadlineHours: Int = 48,
+        note: String = ""
+    ) {
         viewModelScope.launch {
             _isLoading.value = true
             try {
                 val appDto = _rawApplicationDtos.value.find { it.applicationId == applicationId }
                 if (appDto != null) {
                     val applicantMsg = AdoptionNoteHelper.extractApplicantMessage(appDto.adoptionReason)
-                    val encodedReason = AdoptionNoteHelper.encode(applicantMsg, note.ifBlank { null })
-                    val updatedAppDto = appDto.copy(adoptionReason = encodedReason)
+                    val deadlineMillis = System.currentTimeMillis() + (pickupDeadlineHours * 3600_000L)
+                    val encodedReason = AdoptionNoteHelper.encode(
+                        applicantMessage = applicantMsg,
+                        shelterNote = note.ifBlank { null },
+                        pickupDeadlineMillis = deadlineMillis,
+                        isHandoverCompleted = false
+                    )
+
+                    val updatedAppDto = appDto.copy(
+                        applicationStatus = "Approved",
+                        adoptionReason = encodedReason
+                    )
 
                     val reviewRes = adoptionRepository.reviewApplication(updatedAppDto, approve = true)
 
@@ -379,8 +428,12 @@ class BusinessListingsViewModel(
                         }
                         for (competing in competingApps) {
                             val competingApplicantMsg = AdoptionNoteHelper.extractApplicantMessage(competing.adoptionReason)
-                            val competingReason = AdoptionNoteHelper.encode(competingApplicantMsg, "Another applicant has been selected for this pet.")
+                            val competingReason = AdoptionNoteHelper.encode(
+                                applicantMessage = competingApplicantMsg,
+                                shelterNote = "Another applicant has been selected for this pet."
+                            )
                             val rejectedDto = competing.copy(
+                                applicationStatus = "Rejected",
                                 adoptionReason = competingReason
                             )
                             adoptionRepository.reviewApplication(rejectedDto, approve = false)
@@ -393,6 +446,77 @@ class BusinessListingsViewModel(
                 }
             } catch (e: Exception) {
                 Log.e("BusinessListingsVM", "approveApplication error: ${e.message}", e)
+                _errorMessage.value = e.message
+            } finally {
+                _isLoading.value = false
+            }
+        }
+    }
+
+    fun confirmHandover(applicationId: String) {
+        viewModelScope.launch {
+            _isLoading.value = true
+            try {
+                val appDto = _rawApplicationDtos.value.find { it.applicationId == applicationId }
+                if (appDto != null) {
+                    val applicantMsg = AdoptionNoteHelper.extractApplicantMessage(appDto.adoptionReason)
+                    val shelterNote = AdoptionNoteHelper.extractShelterNote(appDto.adoptionReason)
+                    val deadlineMillis = AdoptionNoteHelper.extractPickupDeadlineMillis(appDto.adoptionReason)
+
+                    val encodedReason = AdoptionNoteHelper.encode(
+                        applicantMessage = applicantMsg,
+                        shelterNote = shelterNote,
+                        pickupDeadlineMillis = deadlineMillis,
+                        isHandoverCompleted = true
+                    )
+
+                    val updatedDto = appDto.copy(adoptionReason = encodedReason)
+                    val result = adoptionRepository.updateApplication(updatedDto)
+                    if (result.isSuccess) {
+                        manualRefresh()
+                    } else {
+                        _errorMessage.value = result.exceptionOrNull()?.message ?: "Failed to confirm handover."
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("BusinessListingsVM", "confirmHandover error: ${e.message}", e)
+                _errorMessage.value = e.message
+            } finally {
+                _isLoading.value = false
+            }
+        }
+    }
+
+    fun cancelApprovedNoShow(applicationId: String) {
+        viewModelScope.launch {
+            _isLoading.value = true
+            try {
+                val appDto = _rawApplicationDtos.value.find { it.applicationId == applicationId }
+                if (appDto != null) {
+                    val applicantMsg = AdoptionNoteHelper.extractApplicantMessage(appDto.adoptionReason)
+                    val encodedReason = AdoptionNoteHelper.encode(
+                        applicantMessage = applicantMsg,
+                        shelterNote = "Cancelled due to self-pickup no-show."
+                    )
+
+                    val updatedDto = appDto.copy(
+                        applicationStatus = "Rejected",
+                        adoptionReason = encodedReason
+                    )
+
+                    val reviewRes = adoptionRepository.reviewApplication(updatedDto, approve = false)
+                    if (reviewRes.isSuccess) {
+                        val petDto = _rawPetDtos.value.find { it.petId == appDto.petId }
+                        if (petDto != null) {
+                            petRepository.updatePet(petDto.copy(adoptionStatus = "Available"))
+                        }
+                        manualRefresh()
+                    } else {
+                        _errorMessage.value = reviewRes.exceptionOrNull()?.message ?: "Failed to cancel no-show."
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("BusinessListingsVM", "cancelApprovedNoShow error: ${e.message}", e)
                 _errorMessage.value = e.message
             } finally {
                 _isLoading.value = false

@@ -28,6 +28,7 @@ import com.example.pawconnect.data.repository.PetRepository
 import com.example.pawconnect.ui.components.PawConnectBottomBar
 import com.example.pawconnect.ui.components.PawConnectTopAppBar
 import com.example.pawconnect.ui.theme.PawConnectTheme
+import com.example.pawconnect.user.adopt.data.AdoptionNoteHelper
 import com.example.pawconnect.user.adopt.data.NotificationPrefs
 import com.example.pawconnect.user.product.logic.UserProductViewModel
 import kotlinx.coroutines.delay
@@ -53,7 +54,7 @@ class MainActivity : ComponentActivity() {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1001)
         }
 
-        // Lifecycle-aware OS-level background notification polling loop
+        // Lifecycle-aware OS-level background notification & deadline auto-expiry polling loop
         lifecycleScope.launch {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 val adoptionRepo = AdoptionRepository()
@@ -66,9 +67,39 @@ class MainActivity : ComponentActivity() {
                         try {
                             val appDtos = adoptionRepo.fetchMyApplications()
                             val petDtos = petRepo.fetchAvailablePets()
+
+                            // Auto-expiry check for approved applications past their deadline
+                            val now = System.currentTimeMillis()
+                            for (dto in appDtos) {
+                                if (dto.applicationStatus == "Approved") {
+                                    val isHandoverDone = AdoptionNoteHelper.extractIsHandoverCompleted(dto.adoptionReason)
+                                    val deadlineMillis = AdoptionNoteHelper.extractPickupDeadlineMillis(dto.adoptionReason)
+                                    if (!isHandoverDone && deadlineMillis != null && now > deadlineMillis) {
+                                        val applicantMsg = AdoptionNoteHelper.extractApplicantMessage(dto.adoptionReason)
+                                        val encodedReason = AdoptionNoteHelper.encode(
+                                            applicantMessage = applicantMsg,
+                                            shelterNote = "Automatically cancelled: Self-pickup deadline expired."
+                                        )
+                                        val updatedDto = dto.copy(
+                                            applicationStatus = "Rejected",
+                                            adoptionReason = encodedReason
+                                        )
+                                        val res = adoptionRepo.reviewApplication(updatedDto, approve = false)
+                                        if (res.isSuccess) {
+                                            val pet = petDtos.find { it.petId == dto.petId }
+                                            if (pet != null) {
+                                                petRepo.updatePet(pet.copy(adoptionStatus = "Available"))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Fetch updated applications after auto-expiry checks
+                            val refreshedAppDtos = adoptionRepo.fetchMyApplications()
                             val seenKeys = NotificationPrefs.getSeenBannerKeys(this@MainActivity)
 
-                            for (dto in appDtos) {
+                            for (dto in refreshedAppDtos) {
                                 val status = dto.applicationStatus ?: "Pending"
                                 if (status == "Approved" || status == "Rejected") {
                                     val key = "${dto.applicationId}_$status"
@@ -197,8 +228,6 @@ fun PawConnectMainShell(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                // The top/bottom bars already cover the status & navigation bars.
-                // Without this, every inner Scaffold adds that space again (the white gaps).
                 .consumeWindowInsets(innerPadding)
         ) {
             if (isBusinessRole) {
@@ -209,9 +238,7 @@ fun PawConnectMainShell(
                         onOpenOrders = { selectedTabIndex = 2 }
                     )
                     1 -> BusinessListingsHubScreen(
-                        // "View Order" in the Products section jumps to the Orders tab
                         onViewOrderClick = { selectedTabIndex = 2 },
-                        // Add / Edit Pet or Product opens full screen
                         onEditorOpenChange = { isOpen -> hideAppChrome = isOpen }
                     )
                     2 -> BusinessOrdersRoute()
