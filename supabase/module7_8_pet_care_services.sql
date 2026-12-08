@@ -259,7 +259,8 @@ begin
       raise exception 'The full appointment must fit between % and %.', left(s.start_time::text, 5), left(s.end_time::text, 5);
     end if;
 
-    if (extract(epoch from (new.start_time - s.start_time))::int / 60) % s.duration_minutes <> 0 then
+    -- slots start every 30 minutes (or every duration, if the service is shorter than 30 minutes)
+    if (extract(epoch from (new.start_time - s.start_time))::int / 60) % least(s.duration_minutes, 30) <> 0 then
       raise exception 'Please choose one of the listed time slots.';
     end if;
 
@@ -299,7 +300,7 @@ language sql stable security definer set search_path to '' as $$
       from s,
            generate_series(p_date + s.start_time,
                             p_date + s.end_time - make_interval(mins => s.duration_minutes),
-                            make_interval(mins => s.duration_minutes)) as gs
+                            make_interval(mins => least(s.duration_minutes, 30))) as gs  -- 30-min slot step
   ), counted as (
     select st, en, starts_at, cap,
            public.count_overlapping_bookings(p_service_id, p_date, st, en, p_exclude_appointment_id) as n

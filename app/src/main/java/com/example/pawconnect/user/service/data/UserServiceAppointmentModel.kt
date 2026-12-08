@@ -20,6 +20,7 @@ data class UserServiceAppointment(
     val serviceId: String,
     val serviceName: String,
     val providerName: String = "",
+    val customerName: String = "", // shown to the business (FR 8.3)
     val category: String,
     val appointmentDate: String, // YYYY-MM-DD
     val startTime: String, // HH:MM

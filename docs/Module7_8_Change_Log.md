@@ -185,3 +185,39 @@ Every function returns `Result<T>` (success or failure with a readable message) 
 3. As a user, reschedule the confirmed booking; it should go back to Pending.
 4. As the business, edit the service's days so a booking no longer fits; the "Bookings outside the new schedule" prompt should appear.
 5. Leave a booking Pending past its start time; within a minute it should become "Auto-cancelled".
+
+---
+
+## Change 3 – Matching the System Testing plan (2026-12-07)
+
+Reference: `PawConnect_Test_Cases_M7_M8_Pet_Care_Service.docx` (TC-SL01–SL09, TC-AB01–AB10).
+
+### 3.1 Time slots every 30 minutes (UF 4, TC-AB04 / AB08 / AB09 / AB10)
+- **What:** slots used to start one service-duration apart (10:00, 11:30, 13:00 … for a 90-minute service). They now start every 30 minutes (10:00, 10:30, 11:00 … last 16:30), or every duration if the service is shorter than 30 minutes.
+- **How:** in `supabase/module7_8_pet_care_services.sql` (source) and `supabase/module7_8_test_prep.sql` (applied):
+  - `open_slots()` – the `generate_series(...)` step is now `make_interval(mins => least(s.duration_minutes, 30))`.
+  - `prepare_appointment()` (BEFORE INSERT/UPDATE trigger) – the "is this a listed slot" check now uses `% least(s.duration_minutes, 30)`.
+- Overlap protection is unchanged: `count_overlapping_bookings()` still counts every Pending/Confirmed booking that overlaps the new one, and refuses it once `capacity` is reached. So with capacity 1, a 10:00–11:30 booking blocks 09:00*, 09:30*, 10:00, 10:30 and 11:00 (*if inside hours).
+- **APIs:** PostgreSQL `generate_series`, `least`, `make_interval`; Supabase PostgREST `POST /rest/v1/rpc/open_slots` (called by `AppointmentRepository.fetchOpenSlots` via `postgrest.rpc`). No app code change was needed.
+
+### 3.2 Old test service S0001 deactivated
+- `update public.services set is_active = false where service_id = 'S0001'` – "Full Pet Grooming & Shower" (B0007) had 2 Cancelled bookings (AP2770, AP3057), so it was kept as history instead of deleted. Users no longer see it.
+- Because S0001 is taken, every service ID in the test plan is **one higher**: Full Grooming Package → S0002, Basic Health Check → S0003, Puppy Obedience Class → S0004. Appointment IDs start at AP0001 as planned. Live business IDs: Happy Paws = B0004, Furry Friends = B0005.
+
+### 3.3 Sample data – `supabase/seed_module7_8_test_data.sql`
+- Adds Basic Health Check (B0004, Veterinary, RM 50.00, 30 min, capacity 1, Mon–Fri 09:00–17:00) and Puppy Obedience Class (B0005, Training, RM 120.00, 60 min, capacity 6, Sat–Sun 09:00–13:00).
+- Run it in the SQL Editor **right after TC-SL01**, so the IDs keep the plan's order. Safe to run twice (skips names that already exist).
+
+### 3.4 Customer name on the business's booking cards (TC-AB06)
+- `UserServiceAppointment` (`user/service/data/UserServiceAppointmentModel.kt`): new field `customerName`.
+- `PetServiceBusinessViewModel`: new `UserRepository` dependency, a `customerNames` map (user_id → full name) and `loadCustomerNames(appointments)`, which fetches only names not loaded yet with one query. Called in `loadData()` and after an edit lists bookings outside the new schedule. `toBusinessAppointment()` fills `customerName` (falls back to "Customer U####").
+- `PetServiceBusinessScreen.kt`: `BusinessAppointmentCard` shows a person icon with "Booked by <name>"; the "bookings outside the new schedule" list shows the name too.
+- **APIs:** `UserRepository.fetchUsersByIds` → Supabase `client.from("users").select { filter { isIn("user_id", ids) } }.decodeList<UserDto>()` (same call the Orders module uses); Compose `Icons.Default.Person`.
+
+### 3.5 Verified
+- SQL Editor check after applying: S0001 `is_active = false`; `pg_get_functiondef` of both functions contains the 30-minute step.
+- `gradlew :app:compileDebugKotlin :app:testDebugUnitTest --tests PetCareServiceRulesTest` – build OK, tests pass.
+
+### Test-plan settings to remember
+- In TC-SL01 set **Capacity: 1** for Full Grooming Package (TC-AB09 relies on a slot being full after one booking).
+- TC-AB01 needs a **Pet Name** (e.g. Milo); the form has no photo field, so skip "Photo: grooming.jpg".

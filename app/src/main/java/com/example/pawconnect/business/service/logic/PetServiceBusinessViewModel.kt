@@ -12,6 +12,7 @@ import com.example.pawconnect.data.remote.UserSession
 import com.example.pawconnect.data.remote.dto.AppointmentDto
 import com.example.pawconnect.data.repository.AppointmentRepository
 import com.example.pawconnect.data.repository.ServiceRepository
+import com.example.pawconnect.data.repository.UserRepository
 import com.example.pawconnect.user.service.data.ServiceAppointmentStatus
 import com.example.pawconnect.user.service.data.UserServiceAppointment
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,8 +24,12 @@ import kotlinx.coroutines.launch
 /** Business side of Module 7 (Service Listing) and Module 8 (Appointment Booking). */
 class PetServiceBusinessViewModel(
     private val serviceRepository: ServiceRepository = ServiceRepository(),
-    private val appointmentRepository: AppointmentRepository = AppointmentRepository()
+    private val appointmentRepository: AppointmentRepository = AppointmentRepository(),
+    private val userRepository: UserRepository = UserRepository()
 ) : ViewModel() {
+
+    // user_id -> full name of each customer who booked one of this business's services (FR 8.3)
+    private var customerNames: Map<String, String> = emptyMap()
 
     private val _uiState = MutableStateFlow(PetServiceUiState(isLoading = true))
     val uiState: StateFlow<PetServiceUiState> = _uiState.asStateFlow()
@@ -51,8 +56,17 @@ class PetServiceBusinessViewModel(
         return toUserServiceAppointment().copy(
             serviceName = service?.name ?: "Service $serviceId",
             category = service?.category ?: "Others",
-            providerName = "Your Business"
+            providerName = "Your Business",
+            customerName = customerNames[userId] ?: "Customer $userId"
         )
+    }
+
+    // Looks up the names of customers not loaded yet, in one query (UserRepository.fetchUsersByIds)
+    private suspend fun loadCustomerNames(appointments: List<AppointmentDto>) {
+        val missing = appointments.map { it.userId }.filter { it !in customerNames }.distinct()
+        if (missing.isEmpty()) return
+        customerNames = customerNames + userRepository.fetchUsersByIds(missing)
+            .mapNotNull { user -> user.userId?.let { it to user.fullName } }
     }
 
     private fun loadData() {
@@ -72,8 +86,9 @@ class PetServiceBusinessViewModel(
             _uiState.update { it.copy(isLoading = true) }
 
             val services = serviceRepository.fetchMyServices(businessId).map { it.toBusinessService() }
-            val appointments = appointmentRepository.fetchBusinessAppointments(businessId)
-                .map { it.toBusinessAppointment(services) }
+            val appointmentDtos = appointmentRepository.fetchBusinessAppointments(businessId)
+            loadCustomerNames(appointmentDtos)
+            val appointments = appointmentDtos.map { it.toBusinessAppointment(services) }
 
             _uiState.update {
                 it.copy(isLoading = false, services = services, appointments = appointments)
@@ -100,7 +115,9 @@ class PetServiceBusinessViewModel(
                 val saved = savedDto.toBusinessService()
                 // FR 7.4: list upcoming bookings that no longer fit the new days / hours
                 val outsideSchedule = if (isNew) emptyList() else
-                    serviceRepository.fetchAppointmentsOutsideSchedule(saved.id).map { it.toBusinessAppointment() }
+                    serviceRepository.fetchAppointmentsOutsideSchedule(saved.id)
+                        .also { loadCustomerNames(it) }
+                        .map { it.toBusinessAppointment() }
 
                 _uiState.update { state ->
                     val updatedList = if (isNew) {

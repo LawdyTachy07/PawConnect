@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -281,7 +282,7 @@ fun PetServiceBusinessScreen(
                     Text("These upcoming bookings no longer fit the service's days or hours:")
                     state.bookingsOutsideSchedule.forEach { appt ->
                         Text(
-                            "• #${appt.appointmentId} - ${appt.petName}, ${appt.appointmentDate} ${appt.formattedTimeRange} (${appt.status.label})",
+                            "• #${appt.appointmentId} - ${appt.customerName} (${appt.petName}), ${appt.appointmentDate} ${appt.formattedTimeRange} (${appt.status.label})",
                             fontSize = 13.sp
                         )
                     }
@@ -382,6 +383,12 @@ private fun BusinessAppointmentCard(
                 Icon(Icons.Default.Pets, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(text = appointment.petName, fontSize = 12.sp)
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = "Booked by ${appointment.customerName}", fontSize = 12.sp)
             }
 
             if (appointment.remarks.isNotBlank()) {
