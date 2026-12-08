@@ -47,7 +47,7 @@ fun CheckoutRoute(
     LaunchedEffect(uiState.isOrderPlaced) {
         if (uiState.isOrderPlaced) {
             // Phone notification: "Order Placed"
-            ShopNotificationHelper.showOrderPlaced(context, uiState.placedOrderId.orEmpty(), uiState.total)
+            ShopNotificationHelper.showOrderPlaced(context, uiState.placedOrderId.orEmpty(), uiState.placedTotal ?: uiState.total)
             viewModel.onEvent(CheckoutUiEvent.OnOrderPlacedHandled)
             onOrderPlaced(uiState.placedOrderId.orEmpty())
         }
@@ -226,20 +226,24 @@ fun UserCheckoutScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
 
-                    // FR 6.2: delivery fee
+                    // FR 6.2: items subtotal + delivery fee = total
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = "Delivery Fee",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Text("Subtotal", style = MaterialTheme.typography.bodyMedium)
+                        Text("RM %.2f".format(subtotal), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Delivery Fee", style = MaterialTheme.typography.bodyMedium)
                         Text(
                             text = if (state.deliveryFee == 0.0) "FREE" else "RM %.2f".format(state.deliveryFee),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            fontWeight = if (state.deliveryFee == 0.0) FontWeight.Bold else FontWeight.Normal,
+                            color = if (state.deliveryFee == 0.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                         )
                     }
 

@@ -1,5 +1,6 @@
 package com.example.pawconnect.user.product.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -79,6 +80,11 @@ fun UserShopRoute(
             is UserShopUiEvent.OnProfileClicked -> onProfileClick()
             else -> shopViewModel.onEvent(event)
         }
+    }
+
+    // Phone back button / gesture goes back one page inside the Shop tab instead of leaving the app
+    BackHandler(enabled = currentPage != ShopPage.SHOP) {
+        currentPage = if (currentPage == ShopPage.CHECKOUT) ShopPage.CART else ShopPage.SHOP
     }
 
     Scaffold(
@@ -279,7 +285,7 @@ private fun UserShopContent(
                         )
                         Text(
                             text = if (activeOrderCount > 0) "$activeOrderCount active order(s) · track or cancel"
-                                   else "Track, view or cancel your orders",
+                            else "Track, view or cancel your orders",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
                         )
