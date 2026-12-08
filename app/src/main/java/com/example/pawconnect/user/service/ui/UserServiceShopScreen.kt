@@ -16,11 +16,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.pawconnect.ServiceNotificationHelper
+import com.example.pawconnect.business.service.ui.AppointmentStatusBadge
 import com.example.pawconnect.ui.components.PawConnectTopAppBar
+import com.example.pawconnect.user.service.data.MalaysiaTime
 import com.example.pawconnect.user.service.data.ServiceAppointmentStatus
 import com.example.pawconnect.user.service.data.UserService
 import com.example.pawconnect.user.service.data.UserServiceAppointment
@@ -35,9 +39,17 @@ fun UserServiceRoute(
     showAppChrome: Boolean = true
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
 
     LaunchedEffect(Unit) {
         viewModel.onEvent(UserServiceUiEvent.OnRefresh)
+    }
+
+    // FR 8.3 / 7.4 - tell the user about status changes made by the provider or the system
+    LaunchedEffect(uiState.myAppointments, uiState.isLoading) {
+        if (!uiState.isLoading) {
+            ServiceNotificationHelper.checkUserAppointmentUpdates(context, uiState.myAppointments)
+        }
     }
 
     UserServiceShopScreen(
@@ -59,6 +71,9 @@ fun UserServiceShopScreen(
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Packages, 1 = My Bookings
     var inspectingService by remember { mutableStateOf<UserService?>(null) }
     var bookingService by remember { mutableStateOf<UserService?>(null) }
+    var reschedulingAppointment by remember { mutableStateOf<UserServiceAppointment?>(null) }
+    var appointmentPendingCancel by remember { mutableStateOf<UserServiceAppointment?>(null) }
+    var showPastBookings by remember { mutableStateOf(false) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -109,7 +124,7 @@ fun UserServiceShopScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Browse grooming, bathing, boarding, training & health packages from verified providers.",
+                            text = "Browse grooming, veterinary, boarding & training services from verified providers.",
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                             fontSize = 13.sp
                         )
@@ -128,7 +143,7 @@ fun UserServiceShopScreen(
                     Tab(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        text = { Text("My Bookings (${state.myAppointments.size})", fontWeight = FontWeight.Bold) }
+                        text = { Text("My Bookings (${state.upcomingAppointments().size})", fontWeight = FontWeight.Bold) }
                     )
                 }
 
@@ -250,11 +265,27 @@ fun UserServiceShopScreen(
                         }
                     }
                 } else {
-                    // MY BOOKINGS TAB
-                    Text(text = "My Booked Appointments", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    // MY BOOKINGS TAB - FR 8.4 upcoming and past appointments
+                    val nowKey = MalaysiaTime.nowKey()
+                    val upcoming = state.upcomingAppointments(nowKey)
+                    val past = state.pastAppointments(nowKey)
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !showPastBookings,
+                            onClick = { showPastBookings = false },
+                            label = { Text("Upcoming (${upcoming.size})") }
+                        )
+                        FilterChip(
+                            selected = showPastBookings,
+                            onClick = { showPastBookings = true },
+                            label = { Text("Past (${past.size})") }
+                        )
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    if (state.myAppointments.isEmpty()) {
+                    val shown = if (showPastBookings) past else upcoming
+                    if (shown.isEmpty()) {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp)
@@ -267,17 +298,25 @@ fun UserServiceShopScreen(
                             ) {
                                 Text("📅", fontSize = 42.sp)
                                 Spacer(modifier = Modifier.height(10.dp))
-                                Text("No appointments booked yet.", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                Text(
+                                    if (showPastBookings) "No past appointments." else "No upcoming appointments.",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp
+                                )
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Text("Select a service package above and tap 'Book Service' to schedule.", color = Color.Gray, fontSize = 13.sp)
+                                Text("Choose a service in 'Care Packages' and tap 'Book Service' to schedule.", color = Color.Gray, fontSize = 13.sp)
                             }
                         }
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            state.myAppointments.forEach { appointment ->
+                            shown.forEach { appointment ->
                                 CustomerAppointmentCard(
                                     appointment = appointment,
-                                    onCancelClick = { onEvent(UserServiceUiEvent.OnCancelAppointment(appointment.appointmentId)) }
+                                    nowKey = nowKey,
+                                    // a deactivated service has no open slots, so only active ones can be rescheduled
+                                    canReschedule = state.services.any { it.id == appointment.serviceId },
+                                    onRescheduleClick = { reschedulingAppointment = appointment },
+                                    onCancelClick = { appointmentPendingCancel = appointment }
                                 )
                             }
                         }
@@ -299,15 +338,72 @@ fun UserServiceShopScreen(
         )
     }
 
+    // FR 8.1 / 8.2 - book; the dialog stays open until the database answers
     bookingService?.let { service ->
         BookServiceDialog(
             service = service,
-            onDismissRequest = { bookingService = null },
-            onBookingConfirmed = { date, startTime, remarks ->
-                onEvent(UserServiceUiEvent.OnBookService(service, date, startTime, remarks))
+            isSubmitting = state.isSubmittingBooking,
+            submitError = state.bookingError,
+            onDismissRequest = {
                 bookingService = null
-                selectedTab = 1 // Automatically switch to "My Bookings" tab
-            }
+                onEvent(UserServiceUiEvent.OnClearBookingError)
+            },
+            onSubmit = { date, startTime, petName, remarks ->
+                onEvent(UserServiceUiEvent.OnBookService(service, date, startTime, petName, remarks))
+            },
+            onClearError = { onEvent(UserServiceUiEvent.OnClearBookingError) }
+        )
+    }
+
+    // FR 8.5 - reschedule to another open slot
+    reschedulingAppointment?.let { appointment ->
+        state.services.firstOrNull { it.id == appointment.serviceId }?.let { service ->
+            BookServiceDialog(
+                service = service,
+                rescheduling = appointment,
+                isSubmitting = state.isSubmittingBooking,
+                submitError = state.bookingError,
+                onDismissRequest = {
+                    reschedulingAppointment = null
+                    onEvent(UserServiceUiEvent.OnClearBookingError)
+                },
+                onSubmit = { date, startTime, _, _ ->
+                    onEvent(UserServiceUiEvent.OnRescheduleAppointment(appointment, date, startTime))
+                },
+                onClearError = { onEvent(UserServiceUiEvent.OnClearBookingError) }
+            )
+        }
+    }
+
+    // FR 8.2 - confirmation with the reference number (after booking or rescheduling)
+    state.bookingConfirmation?.let { appointment ->
+        LaunchedEffect(appointment) {
+            bookingService = null
+            reschedulingAppointment = null
+            selectedTab = 1
+            showPastBookings = false
+        }
+        BookingConfirmationDialog(
+            appointment = appointment,
+            onDismiss = { onEvent(UserServiceUiEvent.OnDismissBookingConfirmation) }
+        )
+    }
+
+    // FR 8.6
+    appointmentPendingCancel?.let { appointment ->
+        AlertDialog(
+            onDismissRequest = { appointmentPendingCancel = null },
+            title = { Text("Cancel appointment?") },
+            text = { Text("Cancel booking #${appointment.appointmentId} for ${appointment.serviceName} on ${appointment.appointmentDate} at ${appointment.startTime}? The slot will be released.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onEvent(UserServiceUiEvent.OnCancelAppointment(appointment.appointmentId))
+                    appointmentPendingCancel = null
+                }) {
+                    Text("Yes, cancel", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { appointmentPendingCancel = null }) { Text("Keep it") } }
         )
     }
 }
@@ -315,6 +411,9 @@ fun UserServiceShopScreen(
 @Composable
 private fun CustomerAppointmentCard(
     appointment: UserServiceAppointment,
+    nowKey: String,
+    canReschedule: Boolean,
+    onRescheduleClick: () -> Unit,
     onCancelClick: () -> Unit
 ) {
     Card(
@@ -335,39 +434,19 @@ private fun CustomerAppointmentCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = appointment.serviceName,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = appointment.serviceName, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(appointment.providerName, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "${appointment.providerName.ifBlank { "Provider" }} • Ref #${appointment.appointmentId}",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
-
-                val (bgColor, textColor) = when (appointment.status) {
-                    ServiceAppointmentStatus.PENDING -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-                    ServiceAppointmentStatus.CONFIRMED -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-                    ServiceAppointmentStatus.COMPLETED -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.primary
-                    ServiceAppointmentStatus.CANCELLED -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = bgColor
-                ) {
-                    Text(
-                        text = appointment.status.label,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = textColor
-                    )
-                }
+                AppointmentStatusBadge(appointment)
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -380,25 +459,35 @@ private fun CustomerAppointmentCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = "${appointment.appointmentDate} at ${appointment.startTime}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(text = "${appointment.appointmentDate}, ${appointment.formattedTimeRange}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
-
                 Text(text = "RM %.2f".format(appointment.fee), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             }
 
+            Text(text = "Pet: ${appointment.petName}", fontSize = 12.sp)
             if (appointment.remarks.isNotBlank()) {
                 Text(text = appointment.remarks, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (appointment.status == ServiceAppointmentStatus.CANCELLED) {
+                Text(text = appointment.statusDescription, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+            }
 
-            if (appointment.canCancel) {
+            if (appointment.canCancel(nowKey)) {
                 Spacer(modifier = Modifier.height(4.dp))
-                OutlinedButton(
-                    onClick = onCancelClick,
-                    modifier = Modifier.align(Alignment.End),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Cancel Appointment", fontSize = 11.sp)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (appointment.canReschedule(nowKey) && canReschedule) {
+                        OutlinedButton(onClick = onRescheduleClick, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp)) {
+                            Text("Reschedule", fontSize = 11.sp)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onCancelClick,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Text("Cancel", fontSize = 11.sp)
+                    }
                 }
             }
         }

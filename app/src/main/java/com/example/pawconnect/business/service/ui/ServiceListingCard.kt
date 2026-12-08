@@ -55,7 +55,6 @@ fun ServiceListingCard(
                     Text(
                         text = when (service.category) {
                             "Grooming" -> "✂️"
-                            "Bathing" -> "🧼"
                             "Boarding" -> "🏠"
                             "Training" -> "🦮"
                             "Veterinary" -> "🩺"
@@ -150,6 +149,30 @@ fun ServiceListingCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Capacity: ${service.capacity} booking(s) per time slot",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (!service.isActive) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Text(
+                        text = "Deactivated - hidden from users, booking history kept",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                return@Column
             }
 
             Spacer(modifier = Modifier.height(12.dp))

@@ -159,6 +159,11 @@ fun UserServiceDetailDialog(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Provider Operating Schedule", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(service.formattedSchedule, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Up to ${service.capacity} booking(s) per time slot",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }

@@ -7,10 +7,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -18,8 +17,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.pawconnect.business.service.data.BusinessService
 import com.example.pawconnect.business.service.logic.ServiceValidator
+import com.example.pawconnect.user.service.data.MalaysiaTime
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** FR 7.1 (publish), FR 7.2 (validation) and FR 7.4 (update) */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddEditServiceScreen(
     existingService: BusinessService? = null,
@@ -34,13 +35,17 @@ fun AddEditServiceScreen(
     var serviceName by remember(existingService?.id) { mutableStateOf(existingService?.name ?: "") }
     var category by remember(existingService?.id) { mutableStateOf(existingService?.category ?: "Grooming") }
     var description by remember(existingService?.id) { mutableStateOf(existingService?.description ?: "") }
-    var feeText by remember(existingService?.id) { mutableStateOf(existingService?.fee?.toString() ?: "85.00") }
+    var feeText by remember(existingService?.id) { mutableStateOf(existingService?.fee?.let { "%.2f".format(it) } ?: "") }
     var durationText by remember(existingService?.id) { mutableStateOf(existingService?.durationMinutes?.toString() ?: "60") }
-    var availableDays by remember(existingService?.id) { mutableStateOf(existingService?.availableDays ?: "Mon,Tue,Wed,Thu,Fri,Sat") }
+    var capacityText by remember(existingService?.id) { mutableStateOf(existingService?.capacity?.toString() ?: "1") }
+    var availableDays by remember(existingService?.id) {
+        mutableStateOf(existingService?.availableDays ?: listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat"))
+    }
     var startTime by remember(existingService?.id) { mutableStateOf(existingService?.startTime ?: "09:00") }
     var endTime by remember(existingService?.id) { mutableStateOf(existingService?.endTime ?: "18:00") }
 
     var categoryExpanded by remember { mutableStateOf(false) }
+    var pickingTimeFor by remember { mutableStateOf<String?>(null) } // "start" or "end"
 
     // Validation state
     var attemptedSave by remember { mutableStateOf(false) }
@@ -49,6 +54,7 @@ fun AddEditServiceScreen(
     var descriptionError by remember { mutableStateOf<String?>(null) }
     var feeError by remember { mutableStateOf<String?>(null) }
     var durationError by remember { mutableStateOf<String?>(null) }
+    var capacityError by remember { mutableStateOf<String?>(null) }
     var daysError by remember { mutableStateOf<String?>(null) }
     var timeError by remember { mutableStateOf<String?>(null) }
 
@@ -56,12 +62,14 @@ fun AddEditServiceScreen(
         nameError = ServiceValidator.validateName(serviceName, otherServiceNames)
         categoryError = ServiceValidator.validateCategory(category)
         descriptionError = ServiceValidator.validateDescription(description)
-        feeError = ServiceValidator.validateFee(feeText) // Validates positive pricing (> RM 0.00)
-        durationError = ServiceValidator.validateDuration(durationText) // Validates positive duration (> 0 mins)
+        feeError = ServiceValidator.validateFee(feeText)
+        durationError = ServiceValidator.validateDuration(durationText)
+        capacityError = ServiceValidator.validateCapacity(capacityText)
         daysError = ServiceValidator.validateDays(availableDays)
-        timeError = ServiceValidator.validateTimeRange(startTime, endTime)
+        timeError = ServiceValidator.validateTimeRange(startTime, endTime, durationText)
 
-        return listOf(nameError, categoryError, descriptionError, feeError, durationError, daysError, timeError).all { it == null }
+        return listOf(nameError, categoryError, descriptionError, feeError, durationError, capacityError, daysError, timeError)
+            .all { it == null }
     }
 
     Scaffold(
@@ -75,10 +83,7 @@ fun AddEditServiceScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
-                        )
+                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 }
             )
@@ -92,13 +97,8 @@ fun AddEditServiceScreen(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(
-                text = "Service Details",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
-            )
+            Text(text = "Service Details", fontSize = 20.sp, fontWeight = FontWeight.Bold)
 
-            // Service Name
             OutlinedTextField(
                 value = serviceName,
                 onValueChange = {
@@ -114,7 +114,6 @@ fun AddEditServiceScreen(
                 shape = RoundedCornerShape(12.dp)
             )
 
-            // Category Dropdown
             ExposedDropdownMenuBox(
                 expanded = categoryExpanded,
                 onExpandedChange = { categoryExpanded = !categoryExpanded },
@@ -131,11 +130,7 @@ fun AddEditServiceScreen(
                     supportingText = { categoryError?.let { msg -> Text(msg, color = MaterialTheme.colorScheme.error) } },
                     shape = RoundedCornerShape(12.dp)
                 )
-
-                ExposedDropdownMenu(
-                    expanded = categoryExpanded,
-                    onDismissRequest = { categoryExpanded = false }
-                ) {
+                ExposedDropdownMenu(expanded = categoryExpanded, onDismissRequest = { categoryExpanded = false }) {
                     ServiceValidator.CATEGORIES.forEach { item ->
                         DropdownMenuItem(
                             text = { Text(item) },
@@ -149,7 +144,6 @@ fun AddEditServiceScreen(
                 }
             }
 
-            // Description
             OutlinedTextField(
                 value = description,
                 onValueChange = {
@@ -162,26 +156,20 @@ fun AddEditServiceScreen(
                 minLines = 3,
                 isError = descriptionError != null,
                 supportingText = {
-                    descriptionError?.let { msg ->
-                        Text(msg, color = MaterialTheme.colorScheme.error)
-                    } ?: Text("${description.trim().length}/${ServiceValidator.MAX_DESC_LENGTH}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    descriptionError?.let { msg -> Text(msg, color = MaterialTheme.colorScheme.error) }
+                        ?: Text("${description.trim().length}/${ServiceValidator.MAX_DESC_LENGTH}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 },
                 shape = RoundedCornerShape(12.dp)
             )
 
-            // Pricing & Duration Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Fee (RM) - Strict Positive Pricing Validation
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = feeText,
                     onValueChange = {
                         feeText = it
                         if (attemptedSave) feeError = ServiceValidator.validateFee(it)
                     },
-                    label = { Text("Fee (RM) *") },
+                    label = { Text("Price (RM) *") },
                     placeholder = { Text("e.g. 85.00") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f),
@@ -190,16 +178,17 @@ fun AddEditServiceScreen(
                     supportingText = { feeError?.let { msg -> Text(msg, color = MaterialTheme.colorScheme.error) } },
                     shape = RoundedCornerShape(12.dp)
                 )
-
-                // Duration (minutes) - Strict Positive Duration Validation
                 OutlinedTextField(
                     value = durationText,
                     onValueChange = {
                         durationText = it
-                        if (attemptedSave) durationError = ServiceValidator.validateDuration(it)
+                        if (attemptedSave) {
+                            durationError = ServiceValidator.validateDuration(it)
+                            timeError = ServiceValidator.validateTimeRange(startTime, endTime, it)
+                        }
                     },
                     label = { Text("Duration (mins) *") },
-                    placeholder = { Text("e.g. 60") },
+                    placeholder = { Text("5 - 480") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f),
                     singleLine = true,
@@ -209,56 +198,70 @@ fun AddEditServiceScreen(
                 )
             }
 
-            Text(
-                text = "Provider Schedule & Operating Hours",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            // Operating Days
             OutlinedTextField(
-                value = availableDays,
+                value = capacityText,
                 onValueChange = {
-                    availableDays = it
-                    if (attemptedSave) daysError = ServiceValidator.validateDays(it)
+                    capacityText = it
+                    if (attemptedSave) capacityError = ServiceValidator.validateCapacity(it)
                 },
-                label = { Text("Operating Days *") },
-                placeholder = { Text("e.g. Mon,Tue,Wed,Thu,Fri,Sat") },
+                label = { Text("Capacity per time slot *") },
+                placeholder = { Text("1 - 20") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                isError = daysError != null,
-                supportingText = { daysError?.let { msg -> Text(msg, color = MaterialTheme.colorScheme.error) } },
+                isError = capacityError != null,
+                supportingText = {
+                    capacityError?.let { msg -> Text(msg, color = MaterialTheme.colorScheme.error) }
+                        ?: Text("How many pets you can take at the same time (1 - 20).", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                },
                 shape = RoundedCornerShape(12.dp)
             )
 
-            // Operating Hours Range
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedTextField(
-                    value = startTime,
-                    onValueChange = { startTime = it },
-                    label = { Text("Start Time *") },
-                    placeholder = { Text("09:00") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp)
-                )
+            Text(text = "Available Days & Operating Hours", fontSize = 18.sp, fontWeight = FontWeight.Bold)
 
-                OutlinedTextField(
-                    value = endTime,
-                    onValueChange = { endTime = it },
-                    label = { Text("End Time *") },
-                    placeholder = { Text("18:00") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp)
-                )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MalaysiaTime.DAY_CODES.forEach { day ->
+                    FilterChip(
+                        selected = day in availableDays,
+                        onClick = {
+                            availableDays = if (day in availableDays) availableDays - day else availableDays + day
+                            if (attemptedSave) daysError = ServiceValidator.validateDays(availableDays)
+                        },
+                        label = { Text(day) }
+                    )
+                }
             }
+            daysError?.let { msg -> Text(msg, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
 
-            timeError?.let { msg ->
-                Text(text = msg, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(
+                    onClick = { pickingTimeFor = "start" },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Default.AccessTime, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Opens $startTime")
+                }
+                OutlinedButton(
+                    onClick = { pickingTimeFor = "end" },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Default.AccessTime, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Closes $endTime")
+                }
+            }
+            timeError?.let { msg -> Text(text = msg, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+
+            if (isEditing) {
+                Text(
+                    text = "Changes to price, duration, days or hours apply to new bookings only. " +
+                        "If existing bookings fall outside the new schedule, you will be asked whether to cancel them.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             saveError?.let { msg ->
@@ -267,12 +270,7 @@ fun AddEditServiceScreen(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.errorContainer
                 ) {
-                    Text(
-                        text = msg,
-                        modifier = Modifier.padding(12.dp),
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        fontSize = 14.sp
-                    )
+                    Text(text = msg, modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer, fontSize = 14.sp)
                 }
             }
 
@@ -283,23 +281,25 @@ fun AddEditServiceScreen(
                 onClick = {
                     attemptedSave = true
                     if (validateAll()) {
-                        val newService = BusinessService(
-                            id = existingService?.id ?: "",
-                            name = serviceName.trim(),
-                            category = category.trim(),
-                            description = description.trim(),
-                            durationMinutes = durationText.trim().toInt(),
-                            fee = feeText.trim().toDouble(),
-                            availableDays = availableDays.trim(),
-                            startTime = startTime.trim(),
-                            endTime = endTime.trim()
+                        onSaveService(
+                            BusinessService(
+                                id = existingService?.id ?: "",
+                                name = serviceName.trim(),
+                                category = category.trim(),
+                                description = description.trim(),
+                                durationMinutes = durationText.trim().toInt(),
+                                fee = feeText.trim().toDouble(),
+                                capacity = capacityText.trim().toInt(),
+                                availableDays = MalaysiaTime.DAY_CODES.filter { it in availableDays },
+                                startTime = startTime,
+                                endTime = endTime,
+                                isActive = existingService?.isActive ?: true,
+                                imageUrl = existingService?.imageUrl
+                            )
                         )
-                        onSaveService(newService)
                     }
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(
@@ -315,13 +315,38 @@ fun AddEditServiceScreen(
 
             OutlinedButton(
                 onClick = onBackClick,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text("Cancel")
             }
         }
+    }
+
+    pickingTimeFor?.let { which ->
+        val current = if (which == "start") startTime else endTime
+        val pickerState = rememberTimePickerState(
+            initialHour = current.substring(0, 2).toInt(),
+            initialMinute = current.substring(3, 5).toInt(),
+            is24Hour = true
+        )
+        AlertDialog(
+            onDismissRequest = { pickingTimeFor = null },
+            title = { Text(if (which == "start") "Opening time" else "Closing time") },
+            text = { TimePicker(state = pickerState) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val picked = "%02d:%02d".format(pickerState.hour, pickerState.minute)
+                    if (which == "start") startTime = picked else endTime = picked
+                    if (attemptedSave) timeError = ServiceValidator.validateTimeRange(
+                        if (which == "start") picked else startTime,
+                        if (which == "end") picked else endTime,
+                        durationText
+                    )
+                    pickingTimeFor = null
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { pickingTimeFor = null }) { Text("Cancel") } }
+        )
     }
 }
