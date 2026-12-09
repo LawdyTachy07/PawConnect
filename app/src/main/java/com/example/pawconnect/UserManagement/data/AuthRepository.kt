@@ -1,5 +1,6 @@
 package com.example.pawconnect.UserManagement.data
 
+import android.util.Log
 import com.example.pawconnect.UserManagement.logic.AccountValidator
 import com.example.pawconnect.data.remote.SupabaseClient
 import com.example.pawconnect.data.remote.UserSession
@@ -7,7 +8,9 @@ import com.example.pawconnect.data.remote.dto.AccountDto
 import com.example.pawconnect.data.remote.dto.BusinessDto
 import com.example.pawconnect.data.remote.dto.UserDto
 import com.example.pawconnect.data.repository.friendlyError
+import com.example.pawconnect.data.repository.isMissingFunction
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -21,6 +24,8 @@ import kotlinx.serialization.json.put
 @Serializable
 private data class AuthResponse(
     @SerialName("access_token") val accessToken: String? = null,
+    @SerialName("refresh_token") val refreshToken: String? = null,  // used to renew the session (#4)
+    @SerialName("expires_in") val expiresIn: Long? = null,          // seconds until access_token expires
     val user: AuthUser? = null,
     val id: String? = null,
     val msg: String? = null,
@@ -53,10 +58,12 @@ class AuthRepository {
     private val baseUrl = SupabaseClient.SUPABASE_URL
 
     companion object {
-        var currentAccessToken: String? = null
-        var currentUserId: String? = null
+        private const val TAG = "AuthRepository"
+        private const val PHONE_TAKEN_MESSAGE =
+            "This phone number is already registered with an existing User or Partner account."
 
-        // Tracks normalized phone numbers seen/registered during runtime so duplicates are blocked immediately
+        // Phone numbers registered from this phone while the app is running, so a duplicate is
+        // blocked at once even before the database answers.
         private val knownRegisteredPhones = mutableSetOf<String>()
 
         fun rememberPhone(phoneNo: String?) {
@@ -73,64 +80,45 @@ class AuthRepository {
     }
 
     /**
-     * Checks whether a phone number is already used by ANY User or Partner account
-     * across remote tables and runtime session cache.
+     * Is this phone number already used by another User or Partner account?
+     * Asks the database function is_phone_registered(), which only answers true / false, so the
+     * app never reads other people's ACCOUNT rows (#7). [excludeAccountId] = your own account,
+     * when you are changing your number.
+     * The database also enforces the rule itself (trigger accounts_guard_phone), so this is the
+     * friendly early check, not the only one.
      */
-    suspend fun isPhoneAlreadyRegistered(phoneNo: String): Boolean {
+    suspend fun isPhoneAlreadyRegistered(phoneNo: String, excludeAccountId: String? = null): Boolean {
         val variants = AccountValidator.phoneVariants(phoneNo)
-        if (variants.any { it in knownRegisteredPhones }) return true
+        if (excludeAccountId == null && variants.any { it in knownRegisteredPhones }) return true
 
         val db = SupabaseClient.client
-
-        val inAccounts = try {
-            db.from("accounts")
-                .select { filter { isIn("phone_no", variants) } }
-                .decodeList<AccountDto>()
-                .isNotEmpty()
-        } catch (_: Exception) {
-            false
+        return try {
+            db.postgrest.rpc("is_phone_registered", buildJsonObject {
+                put("p_phone", AccountValidator.cleanPhone(phoneNo))
+                put("p_exclude_account_id", excludeAccountId)
+            }).decodeAs<Boolean>()
+        } catch (e: Exception) {
+            if (!isMissingFunction(e)) {
+                Log.e(TAG, "is_phone_registered error: ${e.message}", e)
+                return false
+            }
+            // Older database without the function: look the number up directly
+            try {
+                db.from("accounts")
+                    .select { filter { isIn("phone_no", variants) } }
+                    .decodeList<AccountDto>()
+                    .any { it.accountId != excludeAccountId }
+            } catch (_: Exception) {
+                false
+            }
         }
-        if (inAccounts) {
-            rememberPhone(phoneNo)
-            return true
-        }
-
-        val inUsers = try {
-            db.from("users")
-                .select { filter { isIn("phone_no", variants) } }
-                .decodeList<UserDto>()
-                .isNotEmpty()
-        } catch (_: Exception) {
-            false
-        }
-        if (inUsers) {
-            rememberPhone(phoneNo)
-            return true
-        }
-
-        val inBusinesses = try {
-            db.from("businesses")
-                .select { filter { isIn("phone_no", variants) } }
-                .decodeList<BusinessDto>()
-                .isNotEmpty()
-        } catch (_: Exception) {
-            false
-        }
-        if (inBusinesses) {
-            rememberPhone(phoneNo)
-            return true
-        }
-
-        return false
     }
 
     suspend fun register(details: RegistrationDetails): Result<UserProfile> {
         return try {
             // Enforce 1 phone number = 1 User or Partner account
             if (isPhoneAlreadyRegistered(details.phoneNo)) {
-                return Result.failure(
-                    Exception("PHONE_TAKEN: This phone number is already registered with an existing User or Partner account.")
-                )
+                return Result.failure(Exception("PHONE_TAKEN: $PHONE_TAKEN_MESSAGE"))
             }
 
             val isBusiness = details.role == "business"
@@ -172,9 +160,7 @@ class AuthRepository {
                 return Result.failure(Exception("Registration succeeded! Please confirm your email, then log in."))
             }
 
-            currentAccessToken = authRes.accessToken
-            currentUserId = newAccountId
-            UserSession.start(authRes.accessToken, newAccountId)
+            UserSession.start(authRes.accessToken, newAccountId, authRes.refreshToken, authRes.expiresIn)
             fetchProfile(newAccountId)
         } catch (e: Exception) {
             Result.failure(Exception(e.message ?: "Registration failed. Please try again."))
@@ -197,30 +183,13 @@ class AuthRepository {
                 return Result.failure(Exception(friendlyAuthError(authRes, "Invalid email or password.")))
             }
 
-            currentAccessToken = authRes.accessToken
-            currentUserId = authRes.user.id
-            UserSession.start(authRes.accessToken, authRes.user.id)
+            UserSession.start(authRes.accessToken, authRes.user.id, authRes.refreshToken, authRes.expiresIn)
 
             val profile = fetchProfile(authRes.user.id)
-            if (profile.isFailure) {
-                logout()
-            } else {
-                // Also preload existing accounts visible once authenticated
-                preloadExistingPhones()
-            }
+            if (profile.isFailure) logout()
             profile
         } catch (e: Exception) {
             Result.failure(Exception(e.message ?: "Login failed. Please try again."))
-        }
-    }
-
-    private suspend fun preloadExistingPhones() {
-        try {
-            val accounts = SupabaseClient.client.from("accounts")
-                .select()
-                .decodeList<AccountDto>()
-            accounts.forEach { rememberPhone(it.phoneNo) }
-        } catch (_: Exception) {
         }
     }
 
@@ -257,6 +226,11 @@ class AuthRepository {
         }
     }
 
+    /**
+     * Update (Module 1 CRUD). #6: a new phone number must not belong to another account, and the
+     * ACCOUNT row and the USER / BUSINESS row are saved together by update_my_profile()
+     * (one database transaction: both change, or neither does).
+     */
     suspend fun updateProfile(
         current: UserProfile,
         phoneNo: String,
@@ -266,53 +240,82 @@ class AuthRepository {
         businessType: String? = null,
         businessDescription: String? = null
     ): Result<UserProfile> {
-        if (currentAccessToken == null) return Result.failure(Exception("Not logged in. Please log in again."))
+        if (UserSession.accessToken == null) return Result.failure(Exception("Not logged in. Please log in again."))
         return try {
-            val db = SupabaseClient.client
-            db.from("accounts")
-                .update({ set("phone_no", phoneNo) }) { filter { eq("account_id", current.id) } }
+            val phoneChanged = phoneNo !in AccountValidator.phoneVariants(current.phoneNumber.orEmpty())
+            if (phoneChanged && isPhoneAlreadyRegistered(phoneNo, excludeAccountId = current.id)) {
+                return Result.failure(Exception(PHONE_TAKEN_MESSAGE))
+            }
+
+            try {
+                SupabaseClient.client.postgrest.rpc("update_my_profile", buildJsonObject {
+                    put("p_phone_no", phoneNo)
+                    put("p_full_name", fullName)
+                    put("p_address", address)
+                    put("p_business_name", businessName)
+                    put("p_business_type", businessType)
+                    put("p_business_description", businessDescription?.ifBlank { null })
+                })
+            } catch (e: Exception) {
+                if (!isMissingFunction(e)) throw e
+                updateProfileStepByStep(current, phoneNo, fullName, address, businessName, businessType, businessDescription)
+            }
 
             forgetPhone(current.phoneNumber)
             rememberPhone(phoneNo)
-
-            if (current.isBusiness) {
-                val businessId = current.businessId ?: return Result.failure(Exception("Business profile not found."))
-                db.from("businesses")
-                    .update({
-                        set("business_name", businessName)
-                        set("business_type", businessType)
-                        set("business_address", address)
-                        set("business_description", businessDescription?.ifBlank { null })
-                    }) { filter { eq("business_id", businessId) } }
-            } else {
-                val userId = current.userId ?: return Result.failure(Exception("User profile not found."))
-                db.from("users")
-                    .update({
-                        set("full_name", fullName)
-                        set("address", address)
-                    }) { filter { eq("user_id", userId) } }
-            }
             fetchProfile(current.id)
         } catch (e: Exception) {
             Result.failure(Exception(friendlyError(e, "Failed to update profile.")))
         }
     }
 
-    /** Delete (Module 1 CRUD): Removes User/Business profile row and Account row, then clears session. */
+    // Older way (database without update_my_profile): three separate updates
+    private suspend fun updateProfileStepByStep(
+        current: UserProfile,
+        phoneNo: String,
+        fullName: String?,
+        address: String?,
+        businessName: String?,
+        businessType: String?,
+        businessDescription: String?
+    ) {
+        val db = SupabaseClient.client
+        db.from("accounts")
+            .update({ set("phone_no", phoneNo) }) { filter { eq("account_id", current.id) } }
+
+        if (current.isBusiness) {
+            val businessId = current.businessId ?: throw IllegalStateException("Business profile not found.")
+            db.from("businesses")
+                .update({
+                    set("business_name", businessName)
+                    set("business_type", businessType)
+                    set("business_address", address)
+                    set("business_description", businessDescription?.ifBlank { null })
+                }) { filter { eq("business_id", businessId) } }
+        } else {
+            val userId = current.userId ?: throw IllegalStateException("User profile not found.")
+            db.from("users")
+                .update({
+                    set("full_name", fullName)
+                    set("address", address)
+                }) { filter { eq("user_id", userId) } }
+        }
+    }
+
+    /**
+     * Delete (Module 1 CRUD). #5: delete_my_account() removes the profile row, the ACCOUNT row
+     * AND the Supabase Auth user, so the email can be registered again. Then clears the session.
+     */
     suspend fun deleteAccount(current: UserProfile): Result<Unit> {
-        if (currentAccessToken == null) return Result.failure(Exception("Not logged in. Please log in again."))
+        if (UserSession.accessToken == null) return Result.failure(Exception("Not logged in. Please log in again."))
         return try {
-            val db = SupabaseClient.client
-            if (current.isBusiness) {
-                current.businessId?.let { bizId ->
-                    db.from("businesses").delete { filter { eq("business_id", bizId) } }
-                }
-            } else {
-                current.userId?.let { uId ->
-                    db.from("users").delete { filter { eq("user_id", uId) } }
-                }
+            try {
+                SupabaseClient.client.postgrest.rpc("delete_my_account")
+            } catch (e: Exception) {
+                if (!isMissingFunction(e)) throw e
+                Log.w(TAG, "delete_my_account() not installed: the Auth user is kept. Run supabase/account_order_safety.sql.")
+                deleteProfileRowsOnly(current)
             }
-            db.from("accounts").delete { filter { eq("account_id", current.id) } }
             forgetPhone(current.phoneNumber)
             logout()
             Result.success(Unit)
@@ -321,9 +324,24 @@ class AuthRepository {
         }
     }
 
+    // Older way (database without delete_my_account): the Auth user stays behind
+    private suspend fun deleteProfileRowsOnly(current: UserProfile) {
+        val db = SupabaseClient.client
+        if (current.isBusiness) {
+            current.businessId?.let { bizId ->
+                db.from("businesses").delete { filter { eq("business_id", bizId) } }
+            }
+        } else {
+            current.userId?.let { uId ->
+                db.from("users").delete { filter { eq("user_id", uId) } }
+            }
+        }
+        db.from("accounts").delete { filter { eq("account_id", current.id) } }
+    }
+
     suspend fun logout() {
         try {
-            val token = currentAccessToken
+            val token = UserSession.accessToken
             if (!token.isNullOrBlank()) {
                 client.post("$baseUrl/auth/v1/logout") {
                     header("Authorization", "Bearer $token")
@@ -331,13 +349,11 @@ class AuthRepository {
             }
         } catch (_: Exception) {
         } finally {
-            currentAccessToken = null
-            currentUserId = null
             UserSession.clear()
         }
     }
 
-    fun getCurrentUserId(): String? = currentUserId
+    fun getCurrentUserId(): String? = UserSession.accountId
 
     private fun friendlyAuthError(res: AuthResponse, fallback: String): String {
         val raw = res.errorDescription ?: res.msg ?: res.message ?: return fallback
@@ -345,7 +361,7 @@ class AuthRepository {
             raw.contains("already registered", ignoreCase = true) ->
                 "EMAIL_TAKEN: This email is already registered. Please log in."
             raw.contains("Database error saving new user", ignoreCase = true) ->
-                "Some registration details are not valid. Please check them and try again."
+                "Some registration details are not valid (for example, the phone number may already be registered). Please check them and try again."
             raw.contains("Invalid login credentials", ignoreCase = true) -> "Invalid email or password."
             raw.contains("Email not confirmed", ignoreCase = true) -> "Please confirm your email before logging in."
             raw.contains("Password should be", ignoreCase = true) -> "Password does not meet security requirements."

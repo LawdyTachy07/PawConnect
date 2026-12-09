@@ -221,3 +221,53 @@ Reference: `PawConnect_Test_Cases_M7_M8_Pet_Care_Service.docx` (TC-SL01–SL09, 
 ### Test-plan settings to remember
 - In TC-SL01 set **Capacity: 1** for Full Grooming Package (TC-AB09 relies on a slot being full after one booking).
 - TC-AB01 needs a **Pet Name** (e.g. Milo); the form has no photo field, so skip "Photo: grooming.jpg".
+
+---
+
+## Change 4 – Fixes from the master-branch code review (2026-12-09)
+
+Review findings #2, #4, #5, #6, #7 and #8. Only #2 touches Modules 7 & 8 directly (it affects every screen), but all of them are logged here so the team can see what changed. Branch: `worktree-fix-review-findings`.
+
+**One manual step:** run `supabase/account_order_safety.sql` in the Supabase SQL Editor. Until then, the app falls back to its old behaviour for #5, #6 and #8 (nothing breaks, but those three fixes are not active). #2 and #4 work without it.
+
+### 4.1 (#2) Each account gets its own ViewModels – `MainActivity.kt`
+- **Problem:** the app has no NavHost, so every `viewModel()` call belonged to the Activity and lived until the app closed. Each ViewModel loads its data once (`init { loadData() }`), so after logging out and in as someone else, the new account still saw the previous account's cart, bookings, services and applications.
+- **Fix:** new class `SessionScopeViewModel`, created once per Activity. Its `ownerFor(accountId)` returns a `ViewModelStoreOwner` whose `ViewModelStore` belongs to that account only; a different account gets a fresh, empty store and the old one is cleared (`ViewModelStore.clear()` calls each ViewModel's `onCleared()`). `clearSession()` runs on logout.
+- `setContent` wraps `PawConnectMainShell` in `CompositionLocalProvider(LocalViewModelStoreOwner provides sessionOwner)`, so every `viewModel()` inside (including `PetServiceBusinessViewModel` and `UserServiceViewModel`) now lives per account. The store sits inside an Activity ViewModel, so it still survives screen rotation.
+- **APIs:** AndroidX Lifecycle `ViewModel`, `ViewModelStore`, `ViewModelStoreOwner`; Compose `LocalViewModelStoreOwner`, `CompositionLocalProvider`, `remember(key)`, `LaunchedEffect`.
+
+### 4.2 (#4) Users no longer get logged out after an hour – `UserSession.kt`, new `AuthTokenRefresher.kt`, `SupabaseClient.kt`
+- **Problem:** a Supabase Auth access token expires after about 1 hour. The app kept only the access token, so after an hour every query failed and most screens showed empty lists.
+- **Fix:** login and registration now also save `refresh_token` and `expires_in` (`UserSession.start(token, accountId, refreshToken, expiresIn)`). Before each table query the Supabase client calls `AuthTokenRefresher.validAccessToken()`. If the token expires within 60 seconds, it calls `POST /auth/v1/token?grant_type=refresh_token` and stores the new pair. A `Mutex` makes sure only one refresh runs at a time, because a refresh token can be used only once. If the user logged out meanwhile, the new token is ignored.
+- `AuthRepository` no longer keeps its own copy of the token (`currentAccessToken` was removed); `UserSession` is the only place it is stored.
+- **APIs:** Supabase Auth REST `POST /auth/v1/token?grant_type=refresh_token`; supabase-kt `accessToken` provider (a `suspend` function called per request); Ktor `HttpClient.post`; kotlinx.coroutines `Mutex.withLock`.
+
+### 4.3 (#5) Deleting an account also deletes the login – `AuthRepository.deleteAccount`
+- **Problem:** only the `users`/`businesses` and `accounts` rows were deleted. The Supabase Auth user stayed behind, so that email could never register again.
+- **Fix:** new database function `delete_my_account()` (SECURITY DEFINER, because only the database owner may delete from `auth.users`). It deletes the caller's own rows (`auth.uid()`) and then the `auth.users` row, all in one transaction. If other data still points at the account (e.g. orders), everything is rolled back and the user sees the "linked to other data" message.
+- **APIs:** `client.postgrest.rpc("delete_my_account")` → `POST /rest/v1/rpc/delete_my_account`; Postgres `auth.uid()`.
+
+### 4.4 (#6) Phone rule also applies to profile edits; profile saved in one step – `AuthRepository.updateProfile`
+- **Problem:** "one phone number = one account" was checked only at registration. Editing a profile could take another account's number. The `accounts` row and the `users`/`businesses` row were also saved separately, so one could succeed while the other failed.
+- **Fix (app):** if the number changed, `isPhoneAlreadyRegistered(phone, excludeAccountId = own id)` runs first. Then `update_my_profile(...)` saves both rows in one transaction (SECURITY INVOKER, so the normal row-level security still decides what you may change).
+- **Fix (database):** trigger `accounts_guard_phone` (BEFORE INSERT OR UPDATE OF phone_no) refuses a number that another account already uses, whichever path saves it (registration, profile edit, anything else). `phone_key()` reduces 012-345 6789, +60123456789 and 60123456789 to the same `0123456789`. `pg_advisory_xact_lock` stops two people saving the same number at the same moment.
+- **APIs:** `postgrest.rpc("update_my_profile", ...)`; PostgreSQL trigger, `regexp_replace`, `pg_advisory_xact_lock`, `GET DIAGNOSTICS ... ROW_COUNT`.
+
+### 4.5 (#7) No more reading every account – `AuthRepository.isPhoneAlreadyRegistered`
+- **Problem:** after login, `preloadExistingPhones()` read the whole `accounts` table, and the phone check read full account rows (email included) of whoever owned a number.
+- **Fix:** `preloadExistingPhones()` was removed. The check now calls `is_phone_registered(p_phone, p_exclude_account_id)`, which returns only `true`/`false` (SECURITY DEFINER, allowed for `anon` because it is needed before sign-up). The old lookups in `users`/`businesses` were dropped, because those tables have no `phone_no` column and the lookups always failed silently.
+- **Still worth checking:** the row-level security policies on `accounts` (not in this repo). They should only let people read their own row.
+- **APIs:** `postgrest.rpc("is_phone_registered", ...).decodeAs<Boolean>()`.
+
+### 4.6 (#8) Checkout saves the whole order or nothing – `OrderRepository.placeOrder`
+- **Problem:** the order and each item line were separate requests. If the app died partway through, a half-filled order was left behind.
+- **Fix:** new function `place_order(name, phone, address, items jsonb)` inserts the order and every item line in one transaction and returns the saved order with its total. It is SECURITY INVOKER, so the existing order triggers still copy prices, check and take stock, and calculate totals. If any line fails, nothing is saved.
+- **APIs:** `postgrest.rpc("place_order", ...)` with a JSON array built by kotlinx `buildJsonArray`, `.decodeAs<OrderDto>()`; PostgreSQL `jsonb_array_elements`, `INSERT ... RETURNING`.
+
+### 4.7 Fallbacks and errors – `SupabaseErrors.kt`
+- New `isMissingFunction(e)`: true for PostgREST code `PGRST202` / Postgres `42883` ("function does not exist"). #5, #6, #7 and #8 then use the old way, so the app works before the SQL is run.
+- `friendlyError` removes the `PHONE_TAKEN:` prefix from database messages before showing them.
+
+### 4.8 Verified
+- `gradlew testDebugUnitTest`: build OK, all unit tests pass.
+- Not yet tested on a phone or against the live database: run the SQL file, then try (a) log out → log in as another account and check the cart and bookings are empty, (b) change your phone to another account's number (should be refused), (c) delete a test account and register again with the same email, (d) a checkout where one item is out of stock (no order should appear).

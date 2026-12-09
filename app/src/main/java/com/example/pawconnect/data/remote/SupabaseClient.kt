@@ -35,8 +35,9 @@ object SupabaseClient {
             supabaseKey = SUPABASE_KEY
         ) {
             defaultSerializer = KotlinXSerializer(tableJson)
-            // Send the logged-in person's token, so the database security rules (RLS) know who is asking
-            accessToken = { UserSession.accessToken ?: SUPABASE_KEY }
+            // Send the logged-in person's token, so the database security rules (RLS) know who is asking.
+            // Refreshed automatically shortly before it expires (about every hour).
+            accessToken = { AuthTokenRefresher.validAccessToken() ?: SUPABASE_KEY }
             install(Postgrest) // Postgrest is the engine that handles table queries
             install(Storage)
         }

@@ -14,8 +14,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.pawconnect.UserManagement.data.UserProfile
 import com.example.pawconnect.UserManagement.logic.AuthViewModel
@@ -136,8 +140,13 @@ class MainActivity : ComponentActivity() {
                 val authState by authViewModel.uiState.collectAsState()
                 var registerRole by rememberSaveable { mutableStateOf<String?>(null) }
 
+                // One set of ViewModels per logged-in account (#2): when the account changes or
+                // logs out, the old account's ViewModels (cart, bookings, applications...) are cleared.
+                val sessionScope: SessionScopeViewModel = viewModel()
+
                 val currentUser = authState.currentUser
                 if (currentUser == null) {
+                    LaunchedEffect(Unit) { sessionScope.clearSession() }
                     val targetRole = registerRole
                     if (targetRole != null) {
                         RegisterScreen(
@@ -154,14 +163,49 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 } else {
-                    PawConnectMainShell(
-                        currentUser = currentUser,
-                        authViewModel = authViewModel
-                    )
+                    val sessionOwner = remember(currentUser.id) { sessionScope.ownerFor(currentUser.id) }
+                    CompositionLocalProvider(LocalViewModelStoreOwner provides sessionOwner) {
+                        PawConnectMainShell(
+                            currentUser = currentUser,
+                            authViewModel = authViewModel
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+/**
+ * Keeps the ViewModels of the screens after login in a store that belongs to ONE account (#2).
+ * Without it every screen's ViewModel lived as long as the Activity, so after logging out and in
+ * as someone else the new account still saw the previous account's data until a refresh.
+ * Lives in the Activity's ViewModelStore itself, so the store survives screen rotation.
+ */
+class SessionScopeViewModel : ViewModel() {
+    private var accountId: String? = null
+    private var store: ViewModelStore? = null
+
+    /** The ViewModel owner for this account; a different account gets a fresh, empty store. */
+    fun ownerFor(id: String): ViewModelStoreOwner {
+        val current = store
+        val activeStore = if (current != null && accountId == id) current else {
+            current?.clear()
+            ViewModelStore().also { store = it; accountId = id }
+        }
+        return object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore = activeStore
+        }
+    }
+
+    /** Logout: clears every ViewModel of the account that just left. */
+    fun clearSession() {
+        store?.clear()
+        store = null
+        accountId = null
+    }
+
+    override fun onCleared() = clearSession()
 }
 
 @Composable
