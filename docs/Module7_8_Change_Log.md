@@ -228,7 +228,7 @@ Reference: `PawConnect_Test_Cases_M7_M8_Pet_Care_Service.docx` (TC-SL01–SL09, 
 
 Review findings #2, #4, #5, #6, #7 and #8. Only #2 touches Modules 7 & 8 directly (it affects every screen), but all of them are logged here so the team can see what changed. Branch: `worktree-fix-review-findings`.
 
-**One manual step:** run `supabase/account_order_safety.sql` in the Supabase SQL Editor. Until then, the app falls back to its old behaviour for #5, #6 and #8 (nothing breaks, but those three fixes are not active). #2 and #4 work without it.
+**Database part:** `supabase/account_order_safety.sql` was run on the live project on 2026-12-09 (see 4.8). On a database where it has not been run, the app falls back to its old behaviour for #5, #6, #7 and #8. #2 and #4 never needed it.
 
 ### 4.1 (#2) Each account gets its own ViewModels – `MainActivity.kt`
 - **Problem:** the app has no NavHost, so every `viewModel()` call belonged to the Activity and lived until the app closed. Each ViewModel loads its data once (`init { loadData() }`), so after logging out and in as someone else, the new account still saw the previous account's cart, bookings, services and applications.
@@ -270,4 +270,5 @@ Review findings #2, #4, #5, #6, #7 and #8. Only #2 touches Modules 7 & 8 directl
 
 ### 4.8 Verified
 - `gradlew testDebugUnitTest`: build OK, all unit tests pass.
-- Not yet tested on a phone or against the live database: run the SQL file, then try (a) log out → log in as another account and check the cart and bookings are empty, (b) change your phone to another account's number (should be refused), (c) delete a test account and register again with the same email, (d) a checkout where one item is out of stock (no order should appear).
+- **SQL applied to the live project (2026-12-09)** through the Supabase SQL Editor. Before running it, a read-only check confirmed that the columns it uses exist (`accounts.account_id` is `uuid`; order columns are `varchar`), that `my_user_id()` / `my_business_id()` exist, and that no two accounts share a phone number. The run finished with "Success. No rows returned". Afterwards: all 6 functions exist, trigger `accounts_guard_phone` exists, `phone_key('+6012-345 6789') = phone_key('0123456789')` is true, `anon` cannot call `delete_my_account()` but can call `is_phone_registered()`.
+- Not yet tested on a phone: try (a) log out → log in as another account and check the cart and bookings are empty, (b) change your phone to another account's number (should be refused), (c) delete a test account and register again with the same email, (d) a checkout where one item is out of stock (no order should appear).
