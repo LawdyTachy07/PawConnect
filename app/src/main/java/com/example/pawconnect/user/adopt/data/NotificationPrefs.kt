@@ -77,4 +77,18 @@ object NotificationPrefs {
         current.add(appId)
         getPrefs(context).edit().putStringSet(key, current).apply()
     }
+
+    private const val KEY_HIDDEN_BUSINESS_PREFIX = "hidden_business_app_ids_"
+
+    fun getHiddenBusinessAppIds(context: Context, businessId: String): Set<String> {
+        val key = KEY_HIDDEN_BUSINESS_PREFIX + businessId.ifBlank { "default_business" }
+        return getPrefs(context).getStringSet(key, emptySet()) ?: emptySet()
+    }
+
+    fun hideBusinessAppId(context: Context, businessId: String, appId: String) {
+        val key = KEY_HIDDEN_BUSINESS_PREFIX + businessId.ifBlank { "default_business" }
+        val current = getHiddenBusinessAppIds(context, businessId).toMutableSet()
+        current.add(appId)
+        getPrefs(context).edit().putStringSet(key, current).apply()
+    }
 }

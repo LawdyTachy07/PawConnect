@@ -311,19 +311,10 @@ class BusinessListingsViewModel(
 
                 val areaString = pet.petArea?.takeIf { it.isNotBlank() } ?: pet.location.takeIf { it.isNotBlank() }
 
-                val bio = pet.description.trim()
-                val metaSuffix = "[META]: activity=${pet.activityLevel}|health=${pet.healthStatus}"
-                val fullDesc = if (bio.isNotBlank()) "$bio\n$metaSuffix" else metaSuffix
-
-                val vacStatus = if (pet.healthStatus.contains("Vaccinated", ignoreCase = true)) {
-                    "Fully Vaccinated"
-                } else {
-                    "Not Vaccinated"
-                }
-
                 val metaTag = "[META]: activity=${pet.activityLevel}|health=${pet.healthStatus}"
                 val cleanBio = pet.description.trim()
                 val encodedDescription = if (cleanBio.isNotBlank()) "$cleanBio\n$metaTag" else metaTag
+                val vacStatus = if (pet.healthStatus.contains("Vaccinated", ignoreCase = true)) "Fully Vaccinated" else "Not Vaccinated"
 
                 val dto = PetDto(
                     petId = pet.id.takeIf { !it.isNullOrBlank() },
@@ -335,7 +326,7 @@ class BusinessListingsViewModel(
                     gender = genderValidation(pet.gender),
                     size = size,
                     healthStatus = "Healthy",
-                    vaccinationStatus = if (pet.healthStatus.contains("Vaccinated", ignoreCase = true)) "Fully Vaccinated" else "Not Vaccinated",
+                    vaccinationStatus = vacStatus,
                     description = encodedDescription,
                     imageUrl = finalImageUrl.ifBlank { null },
                     adoptionStatus = pet.status,

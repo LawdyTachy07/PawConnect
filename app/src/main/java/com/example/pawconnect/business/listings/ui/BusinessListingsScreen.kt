@@ -30,9 +30,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.pawconnect.business.listings.logic.BusinessListingsViewModel
+import com.example.pawconnect.data.remote.UserSession
 import com.example.pawconnect.user.adopt.data.AdopterProfile
 import com.example.pawconnect.user.adopt.data.AdoptionApplication
 import com.example.pawconnect.user.adopt.data.AdoptionNoteHelper
+import com.example.pawconnect.user.adopt.data.NotificationPrefs
 import com.example.pawconnect.user.adopt.data.Pet
 import com.example.pawconnect.user.adopt.data.getEffectivePickupAddress
 import com.example.pawconnect.user.adopt.logic.LifestyleCompatibilityMatcher
@@ -93,25 +95,37 @@ fun BusinessListingsScreen(
     var applicationToCancelNoShow by remember { mutableStateOf<AdoptionApplication?>(null) }
     var petToDelete by remember { mutableStateOf<Pet?>(null) }
 
-    val pendingAppsCount = applications.count { it.status == "Pending" }
+    val businessKey = UserSession.businessId?.takeIf { it.isNotBlank() } ?: "default_business"
+    var hiddenAppIds by remember(businessKey) {
+        mutableStateOf(NotificationPrefs.getHiddenBusinessAppIds(context, businessKey))
+    }
+
+    val visibleApplications = remember(applications, hiddenAppIds) {
+        applications.filterNot { hiddenAppIds.contains(it.id) }
+    }
+
+    val pendingAppsCount = visibleApplications.count { it.status == "Pending" }
 
     // Grouping Applications by Pet for Filter Chips
-    val petApplicationCounts = remember(applications, petListings) {
-        val countMap = applications.groupingBy { it.petId }.eachCount()
+    val petApplicationCounts = remember(visibleApplications, petListings) {
+        val countMap = visibleApplications.groupingBy { it.petId }.eachCount()
         petListings.filter { countMap.containsKey(it.id) }.map { pet ->
             pet to (countMap[pet.id] ?: 0)
         }
     }
 
     // Filter & Sort Applications (Highest Match Score First)
-    val filteredApplications = remember(applications, selectedPetFilterId) {
+    val filteredApplications = remember(visibleApplications, selectedPetFilterId) {
         val list = if (selectedPetFilterId == null) {
-            applications
+            visibleApplications
         } else {
-            applications.filter { it.petId == selectedPetFilterId }
+            visibleApplications.filter { it.petId == selectedPetFilterId }
         }
         list.sortedByDescending { it.matchScore }
     }
+
+    val noteCharRegex = remember { Regex("^[a-zA-Z0-9\\s.,!?'\"()\\-/:]+$") }
+    val noteWordsRegex = remember { Regex(".*[a-zA-Z]{2,}.*") }
 
     // Full screen Add / Edit Pet Listing mode
     if (showAddEditScreen) {
@@ -157,7 +171,7 @@ fun BusinessListingsScreen(
                 onClick = { selectedTabIndex = 1 },
                 text = {
                     Text(
-                        text = "Adoption Requests (${applications.size})",
+                        text = "Adoption Requests (${visibleApplications.size})",
                         fontWeight = if (selectedTabIndex == 1) FontWeight.Bold else FontWeight.Medium
                     )
                 }
@@ -290,7 +304,7 @@ fun BusinessListingsScreen(
                             FilterChip(
                                 selected = selectedPetFilterId == null,
                                 onClick = { selectedPetFilterId = null },
-                                label = { Text("All (${applications.size})") },
+                                label = { Text("All (${visibleApplications.size})") },
                                 shape = RoundedCornerShape(20.dp)
                             )
                         }
@@ -401,6 +415,8 @@ fun BusinessListingsScreen(
             confirmButton = {
                 Button(
                     onClick = {
+                        NotificationPrefs.hideBusinessAppId(context, businessKey, app.id)
+                        hiddenAppIds = NotificationPrefs.getHiddenBusinessAppIds(context, businessKey)
                         viewModel.deleteApplication(app.id)
                         applicationToDelete = null
                     },
