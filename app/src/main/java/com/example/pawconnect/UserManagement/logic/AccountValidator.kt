@@ -20,7 +20,8 @@ object AccountValidator {
 
     val BUSINESS_TYPES = listOf("Shelter", "Pet Shop", "Veterinary Clinic", "Grooming Centre")
 
-    private val emailFormat = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+    // 严格校验邮箱格式：顶级域名（如 .com / .my / .edu.my）只能是纯字母，彻底拦截 .com8i
+    private val emailFormat = Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
     private val phoneFormat = Regex("^\\+?[0-9]+$")
     private val nameFormat = Regex("^[A-Za-z .'-]+$")
     private val cityStateCountryFormat = Regex("^[A-Za-z .'-]+$")
@@ -44,11 +45,15 @@ object AccountValidator {
         return variants.toList()
     }
 
-    fun email(value: String): String? = when {
-        value.isBlank() -> "Email is required."
-        value.trim().length > 100 -> "Email cannot exceed 100 characters."
-        !emailFormat.matches(value.trim()) -> "Please enter a valid email, e.g. name@domain.com."
-        else -> null
+    fun email(value: String): String? {
+        val trimmed = value.trim()
+        return when {
+            trimmed.isEmpty() -> "Email is required."
+            trimmed.length > 100 -> "Email cannot exceed 100 characters."
+            trimmed.contains("..") || !emailFormat.matches(trimmed) ->
+                "Please enter a valid email, e.g. name@domain.com."
+            else -> null
+        }
     }
 
     fun evaluatePassword(value: String): PasswordRuleStatus {

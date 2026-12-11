@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.pawconnect.UserManagement.data.AuthRepository
 import com.example.pawconnect.UserManagement.data.RegistrationDetails
 import com.example.pawconnect.UserManagement.data.UserProfile
+import com.example.pawconnect.UserManagement.ui.WalletManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,6 +51,7 @@ class AuthViewModel : ViewModel() {
                 onSuccess = { profile ->
                     if (profile.role != expectedRole) {
                         repository.logout()
+                        WalletManager.reset()
                         val actualLabel = if (profile.role == "business") "Partner" else "User"
                         _uiState.update {
                             it.copy(
@@ -59,6 +61,7 @@ class AuthViewModel : ViewModel() {
                             )
                         }
                     } else {
+                        WalletManager.syncWithSupabase(force = true)
                         _uiState.update {
                             it.copy(isLoading = false, currentUser = profile, errorMessage = null)
                         }
@@ -120,6 +123,7 @@ class AuthViewModel : ViewModel() {
             _uiState.update { it.copy(isLoading = true, errorMessage = null, successMessage = null) }
             repository.register(details).fold(
                 onSuccess = { profile ->
+                    WalletManager.syncWithSupabase(force = true)
                     _uiState.update { it.copy(isLoading = false, currentUser = profile, errorMessage = null) }
                     onSuccess(profile)
                 },
@@ -188,6 +192,7 @@ class AuthViewModel : ViewModel() {
             _uiState.update { it.copy(isLoading = true, errorMessage = null, successMessage = null) }
             repository.deleteAccount(current).fold(
                 onSuccess = {
+                    WalletManager.reset()
                     _uiState.update { AuthUiState() }
                     onDeleted()
                 },
@@ -203,6 +208,7 @@ class AuthViewModel : ViewModel() {
     fun logout(onLoggedOut: () -> Unit) {
         viewModelScope.launch {
             repository.logout()
+            WalletManager.reset()
             _uiState.update { AuthUiState() }
             onLoggedOut()
         }

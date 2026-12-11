@@ -67,7 +67,7 @@ fun LoginScreen(
 
     fun attemptLogin() {
         val eErr = AccountValidator.email(email)
-        val pErr = if (password.isBlank()) "Password is required." else AccountValidator.password(password)
+        val pErr = if (password.isBlank()) "Password is required." else null
         emailError = eErr
         passwordError = pErr
         if (eErr == null && pErr == null) {
@@ -252,7 +252,7 @@ fun LoginScreen(
                                     passwordBringIntoViewRequester.bringIntoView()
                                 }
                             },
-                            placeholder = { Text("Minimum 6 characters", fontSize = 13.sp, color = PawConnectColors.TextSecondary) },
+                            placeholder = { Text("Enter your password", fontSize = 13.sp, color = PawConnectColors.TextSecondary) },
                             leadingIcon = {
                                 Box(
                                     modifier = Modifier

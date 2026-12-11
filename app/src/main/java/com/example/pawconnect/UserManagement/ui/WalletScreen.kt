@@ -1,5 +1,6 @@
 package com.example.pawconnect.UserManagement.ui
 
+import android.util.Log
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,14 +19,23 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.pawconnect.data.remote.SupabaseClient
+import com.example.pawconnect.data.remote.UserSession
 import com.example.pawconnect.ui.theme.PawConnectColors
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Order
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -39,22 +49,150 @@ data class WalletTransaction(
     val timestamp: String
 )
 
+@Serializable
+private data class UserWalletRow(
+    @SerialName("account_id") val accountId: String,
+    val balance: Double = 250.00
+)
+
+@Serializable
+private data class WalletTransactionRow(
+    @SerialName("txn_id") val txnId: String,
+    @SerialName("account_id") val accountId: String,
+    val title: String,
+    val method: String,
+    val amount: Double,
+    @SerialName("is_top_up") val isTopUp: Boolean,
+    @SerialName("timestamp_text") val timestampText: String
+)
+
 /**
- * Shared wallet state holder so Shop Product & Book Service modules
- * can read or deduct balance without touching ProfileScreen.kt.
+ * Shared wallet state holder synced per logged-in account in Supabase,
+ * while keeping synchronous balance/deduct APIs for Shop & Service modules.
  */
 object WalletManager {
-    var balance by mutableDoubleStateOf(250.00)
-    val transactions = mutableStateListOf(
-        WalletTransaction(
-            id = "TXN-1001",
-            title = "Initial Welcome Credit",
-            method = "PawConnect Bonus",
-            amount = 250.00,
-            isTopUp = true,
-            timestamp = "01 Dec 2026, 10:00 AM"
-        )
+    private const val TAG = "WalletManager"
+    private const val INITIAL_BALANCE = 250.00
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private var loadedAccountId: String? = null
+
+    var balance by mutableDoubleStateOf(INITIAL_BALANCE)
+    val transactions = mutableStateListOf<WalletTransaction>()
+
+    init {
+        resetLocalState()
+    }
+
+    private fun defaultWelcomeTxn(): WalletTransaction = WalletTransaction(
+        id = "TXN-1001",
+        title = "Initial Welcome Credit",
+        method = "PawConnect Bonus",
+        amount = INITIAL_BALANCE,
+        isTopUp = true,
+        timestamp = "01 Dec 2026, 10:00 AM"
     )
+
+    private fun resetLocalState() {
+        balance = INITIAL_BALANCE
+        transactions.clear()
+        transactions.add(defaultWelcomeTxn())
+    }
+
+    /** Called on logout so the next account never sees the previous user's wallet. */
+    fun reset() {
+        loadedAccountId = null
+        resetLocalState()
+    }
+
+    /** Loads this logged-in account's balance & history from Supabase (creates initial RM 250 row if new). */
+    suspend fun syncWithSupabase(force: Boolean = false) {
+        val accountId = UserSession.accountId
+        if (accountId.isNullOrBlank()) {
+            reset()
+            return
+        }
+        if (!force && loadedAccountId == accountId) return
+
+        try {
+            val db = SupabaseClient.client
+            val walletRow = db.from("user_wallets")
+                .select { filter { eq("account_id", accountId) } }
+                .decodeList<UserWalletRow>()
+                .firstOrNull()
+
+            if (walletRow != null) {
+                val txnRows = db.from("wallet_transactions")
+                    .select {
+                        filter { eq("account_id", accountId) }
+                        order("created_at", Order.DESCENDING)
+                    }
+                    .decodeList<WalletTransactionRow>()
+
+                balance = walletRow.balance
+                transactions.clear()
+                transactions.addAll(
+                    txnRows.map {
+                        WalletTransaction(
+                            id = it.txnId,
+                            title = it.title,
+                            method = it.method,
+                            amount = it.amount,
+                            isTopUp = it.isTopUp,
+                            timestamp = it.timestampText
+                        )
+                    }
+                )
+                loadedAccountId = accountId
+            } else {
+                // First time this account uses wallet: initialize RM 250 in Supabase
+                val welcome = defaultWelcomeTxn()
+                db.from("user_wallets").upsert(
+                    UserWalletRow(accountId = accountId, balance = INITIAL_BALANCE)
+                )
+                db.from("wallet_transactions").insert(
+                    WalletTransactionRow(
+                        txnId = welcome.id,
+                        accountId = accountId,
+                        title = welcome.title,
+                        method = welcome.method,
+                        amount = welcome.amount,
+                        isTopUp = welcome.isTopUp,
+                        timestampText = welcome.timestamp
+                    )
+                )
+                resetLocalState()
+                loadedAccountId = accountId
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Wallet Supabase sync skipped: ${e.message}")
+        }
+    }
+
+    private fun persistUpdate(newBalance: Double, newTxn: WalletTransaction) {
+        val accountId = UserSession.accountId ?: return
+        ioScope.launch {
+            try {
+                val db = SupabaseClient.client
+                db.from("user_wallets").upsert(
+                    UserWalletRow(accountId = accountId, balance = newBalance)
+                )
+                db.from("wallet_transactions").insert(
+                    WalletTransactionRow(
+                        txnId = newTxn.id,
+                        accountId = accountId,
+                        title = newTxn.title,
+                        method = newTxn.method,
+                        amount = newTxn.amount,
+                        isTopUp = newTxn.isTopUp,
+                        timestampText = newTxn.timestamp
+                    )
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to save wallet update: ${e.message}", e)
+            }
+        }
+    }
 
     private fun nowFormatted(): String {
         return SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date())
@@ -63,34 +201,32 @@ object WalletManager {
     fun topUp(amount: Double, methodLabel: String) {
         if (amount > 0) {
             balance += amount
-            transactions.add(
-                0,
-                WalletTransaction(
-                    id = "TXN-${1000 + transactions.size + 1}",
-                    title = "Wallet Top Up",
-                    method = methodLabel,
-                    amount = amount,
-                    isTopUp = true,
-                    timestamp = nowFormatted()
-                )
+            val txn = WalletTransaction(
+                id = "TXN-${1000 + transactions.size + 1}",
+                title = "Wallet Top Up",
+                method = methodLabel,
+                amount = amount,
+                isTopUp = true,
+                timestamp = nowFormatted()
             )
+            transactions.add(0, txn)
+            persistUpdate(balance, txn)
         }
     }
 
     fun deduct(amount: Double, description: String = "Order / Service Payment"): Boolean {
-        if (amount <= balance) {
+        if (amount > 0 && amount <= balance) {
             balance -= amount
-            transactions.add(
-                0,
-                WalletTransaction(
-                    id = "TXN-${1000 + transactions.size + 1}",
-                    title = description,
-                    method = "PawConnect Wallet",
-                    amount = amount,
-                    isTopUp = false,
-                    timestamp = nowFormatted()
-                )
+            val txn = WalletTransaction(
+                id = "TXN-${1000 + transactions.size + 1}",
+                title = description,
+                method = "PawConnect Wallet",
+                amount = amount,
+                isTopUp = false,
+                timestamp = nowFormatted()
             )
+            transactions.add(0, txn)
+            persistUpdate(balance, txn)
             return true
         }
         return false
@@ -114,6 +250,11 @@ private enum class TopUpMethod(val title: String, val subtitle: String, val icon
 fun WalletScreen(
     onBack: () -> Unit
 ) {
+    // Load the current logged-in user's wallet from Supabase whenever WalletScreen opens
+    LaunchedEffect(UserSession.accountId) {
+        WalletManager.syncWithSupabase()
+    }
+
     var selectedMethod by remember { mutableStateOf(TopUpMethod.EWALLET) }
     var amountInput by remember { mutableStateOf("50") }
 
@@ -219,7 +360,15 @@ fun WalletScreen(
                                 errorMessage = null
                                 successMessage = null
                             },
-                            label = { Text("RM $preset", fontWeight = FontWeight.SemiBold) },
+                            label = {
+                                Text(
+                                    text = "RM $preset",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            },
                             modifier = Modifier.weight(1f)
                         )
                     }
