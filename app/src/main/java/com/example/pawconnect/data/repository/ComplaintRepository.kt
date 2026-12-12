@@ -90,18 +90,24 @@ class ComplaintRepository {
         imageUrl: String?
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            client.from("complaints")
+            val updated = client.from("complaints")
                 .update({
                     set("business_id", businessId)
                     set("category", category)
                     set("description", description)
                     set("image_url", imageUrl)
                 }) {
+                    select()
                     filter {
                         eq("complaint_id", complaintId)
                         eq("complaint_status", "Pending")
                     }
                 }
+                .decodeList<ComplaintDto>()
+
+            if (updated.isEmpty()) {
+                throw IllegalStateException("Only your own Pending complaints can be edited.")
+            }
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e("ComplaintRepository", "updateComplaintDetails error: ${e.message}", e)
@@ -112,8 +118,16 @@ class ComplaintRepository {
     // Update: Business updates complaint status ('Pending', 'In Review', 'Resolved' or 'Dismissed') (FR 2.5)
     suspend fun updateStatus(complaintId: String, status: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            client.from("complaints")
-                .update({ set("complaint_status", status) }) { filter { eq("complaint_id", complaintId) } }
+            val updated = client.from("complaints")
+                .update({ set("complaint_status", status) }) {
+                    select()
+                    filter { eq("complaint_id", complaintId) }
+                }
+                .decodeList<ComplaintDto>()
+
+            if (updated.isEmpty()) {
+                throw IllegalStateException("Could not update complaint status.")
+            }
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e("ComplaintRepository", "updateStatus error: ${e.message}", e)
@@ -124,13 +138,23 @@ class ComplaintRepository {
     // Delete: User withdraws / deletes their own Pending complaint (FR 2.6)
     suspend fun deleteComplaint(complaintId: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            client.from("complaints")
+            val uid = UserSession.userId
+            val deleted = client.from("complaints")
                 .delete {
+                    select()
                     filter {
                         eq("complaint_id", complaintId)
                         eq("complaint_status", "Pending")
+                        if (!uid.isNullOrBlank()) {
+                            eq("user_id", uid)
+                        }
                     }
                 }
+                .decodeList<ComplaintDto>()
+
+            if (deleted.isEmpty()) {
+                throw IllegalStateException("Unable to withdraw complaint. Only Pending complaints can be withdrawn (check Supabase DELETE policy if issue persists).")
+            }
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e("ComplaintRepository", "deleteComplaint error: ${e.message}", e)

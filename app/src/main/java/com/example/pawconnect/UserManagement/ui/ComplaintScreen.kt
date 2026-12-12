@@ -74,6 +74,11 @@ fun ComplaintScreen(
     var isSubmitting by remember { mutableStateOf(false) }
     var receiptTicketId by remember { mutableStateOf<String?>(null) }
 
+    // List feedback states
+    var listError by remember { mutableStateOf<String?>(null) }
+    var listSuccess by remember { mutableStateOf<String?>(null) }
+    var withdrawingId by remember { mutableStateOf<String?>(null) }
+
     // Camera / Gallery picker states
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
     var showPhotoSourceDialog by remember { mutableStateOf(false) }
@@ -192,13 +197,13 @@ fun ComplaintScreen(
             ) {
                 FilterChip(
                     selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
+                    onClick = { selectedTab = 0; listError = null },
                     label = { Text("My Complaints (${complaints.size})") },
                     modifier = Modifier.weight(1f)
                 )
                 FilterChip(
                     selected = selectedTab == 1,
-                    onClick = { selectedTab = 1; formError = null },
+                    onClick = { selectedTab = 1; formError = null; listError = null; listSuccess = null },
                     label = { Text("+ New Complaint") },
                     modifier = Modifier.weight(1f)
                 )
@@ -509,6 +514,37 @@ fun ComplaintScreen(
                 }
             }
         } else {
+            listError?.let { err ->
+                Surface(
+                    color = PawConnectColors.ErrorBackground,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = err,
+                        color = PawConnectColors.Error,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+
+            listSuccess?.let { msg ->
+                Surface(
+                    color = PawConnectColors.SuccessBackground,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = msg,
+                        color = PawConnectColors.Success,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+
             val displayedComplaints = if (isBusiness && statusFilter != "All") {
                 complaints.filter { (it.complaintStatus ?: "Pending") == statusFilter }
             } else {
@@ -538,6 +574,7 @@ fun ComplaintScreen(
                     val status = item.complaintStatus ?: "Pending"
                     val ticketId = item.complaintId ?: "C----"
                     val targetName = businessNameMap[item.businessId] ?: item.businessId
+                    val isWithdrawingThis = withdrawingId == item.complaintId
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -630,19 +667,28 @@ fun ComplaintScreen(
                                             editNewImageUri = null
                                             editError = null
                                         },
+                                        enabled = !isWithdrawingThis,
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Text("Edit", fontSize = 12.sp)
                                     }
                                     OutlinedButton(
-                                        onClick = { deletingComplaint = item },
+                                        onClick = {
+                                            listError = null
+                                            listSuccess = null
+                                            deletingComplaint = item
+                                        },
+                                        enabled = !isWithdrawingThis,
                                         shape = RoundedCornerShape(10.dp),
                                         border = BorderStroke(1.dp, PawConnectColors.Error),
                                         colors = ButtonDefaults.outlinedButtonColors(contentColor = PawConnectColors.Error),
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Text("Withdraw", fontSize = 12.sp)
+                                        Text(
+                                            text = if (isWithdrawingThis) "Withdrawing..." else "Withdraw",
+                                            fontSize = 12.sp
+                                        )
                                     }
                                 }
                             }
@@ -655,9 +701,17 @@ fun ComplaintScreen(
                                     listOf("In Review", "Resolved", "Dismissed").forEach { nextStatus ->
                                         OutlinedButton(
                                             onClick = {
+                                                listError = null
+                                                listSuccess = null
                                                 scope.launch {
                                                     complaintRepo.updateStatus(item.complaintId, nextStatus)
-                                                    onRefresh()
+                                                        .onSuccess {
+                                                            listSuccess = "Ticket ${item.complaintId} marked as $nextStatus."
+                                                            onRefresh()
+                                                        }
+                                                        .onFailure { e ->
+                                                            listError = e.message ?: "Failed to update status."
+                                                        }
                                                 }
                                             },
                                             enabled = status != nextStatus,
@@ -834,7 +888,7 @@ fun ComplaintScreen(
                                     finalImageUrl = uploadRes.getOrNull()
                                 }
 
-                                complaintRepo.updateComplaintDetails(
+                                val updateRes = complaintRepo.updateComplaintDetails(
                                     complaintId = target.complaintId,
                                     businessId = target.businessId,
                                     category = editCategory,
@@ -842,8 +896,13 @@ fun ComplaintScreen(
                                     imageUrl = finalImageUrl
                                 )
                                 isSavingEdit = false
-                                editingComplaint = null
-                                onRefresh()
+                                updateRes.onSuccess {
+                                    editingComplaint = null
+                                    listSuccess = "Complaint ${target.complaintId} updated."
+                                    onRefresh()
+                                }.onFailure { e ->
+                                    editError = e.message ?: "Failed to update complaint."
+                                }
                             }
                         }
                     }
@@ -874,9 +933,16 @@ fun ComplaintScreen(
                     val id = target.complaintId
                     deletingComplaint = null
                     if (id != null) {
+                        withdrawingId = id
                         scope.launch {
-                            complaintRepo.deleteComplaint(id)
-                            onRefresh()
+                            val res = complaintRepo.deleteComplaint(id)
+                            withdrawingId = null
+                            res.onSuccess {
+                                listSuccess = "Complaint $id withdrawn."
+                                onRefresh()
+                            }.onFailure { e ->
+                                listError = e.message ?: "Failed to withdraw complaint."
+                            }
                         }
                     }
                 }) {
