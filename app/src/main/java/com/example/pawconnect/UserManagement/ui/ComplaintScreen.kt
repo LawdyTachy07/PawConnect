@@ -1,29 +1,53 @@
 package com.example.pawconnect.UserManagement.ui
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
+import coil.compose.AsyncImage
 import com.example.pawconnect.UserManagement.logic.ComplaintValidator
 import com.example.pawconnect.data.remote.UserSession
 import com.example.pawconnect.data.remote.dto.BusinessDto
 import com.example.pawconnect.data.remote.dto.ComplaintDto
 import com.example.pawconnect.data.repository.ComplaintRepository
 import com.example.pawconnect.ui.theme.PawConnectColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
 
 @Composable
 fun ComplaintScreen(
@@ -35,6 +59,7 @@ fun ComplaintScreen(
     onRefresh: () -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = My Complaints, 1 = Submit New
 
@@ -44,20 +69,76 @@ fun ComplaintScreen(
     var selectedCategory by remember { mutableStateOf(ComplaintValidator.CATEGORIES.first()) }
     var categoryDropdownExpanded by remember { mutableStateOf(false) }
     var description by remember { mutableStateOf("") }
-    var imageUrlInput by remember { mutableStateOf("") }
+    var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
     var formError by remember { mutableStateOf<String?>(null) }
     var isSubmitting by remember { mutableStateOf(false) }
     var receiptTicketId by remember { mutableStateOf<String?>(null) }
+
+    // Camera / Gallery picker states
+    var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var showPhotoSourceDialog by remember { mutableStateOf(false) }
+    var isPickingForEdit by remember { mutableStateOf(false) }
 
     // Edit & Delete dialog states (User - FR 2.4 & FR 2.6)
     var editingComplaint by remember { mutableStateOf<ComplaintDto?>(null) }
     var editDescription by remember { mutableStateOf("") }
     var editCategory by remember { mutableStateOf("") }
+    var editExistingImageUrl by remember { mutableStateOf<String?>(null) }
+    var editNewImageUri by remember { mutableStateOf<Uri?>(null) }
+    var isSavingEdit by remember { mutableStateOf(false) }
     var editError by remember { mutableStateOf<String?>(null) }
     var deletingComplaint by remember { mutableStateOf<ComplaintDto?>(null) }
 
+    // Full-screen photo preview state
+    var fullScreenImageModel by remember { mutableStateOf<Any?>(null) }
+
     // Business filter state (FR 2.3 & FR 2.5)
     var statusFilter by remember { mutableStateOf("All") }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            if (isPickingForEdit) {
+                editNewImageUri = uri
+                editError = null
+            } else {
+                selectedImageUri = uri
+                formError = null
+            }
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success: Boolean ->
+        val captured = tempCameraUri
+        if (success && captured != null) {
+            if (isPickingForEdit) {
+                editNewImageUri = captured
+                editError = null
+            } else {
+                selectedImageUri = captured
+                formError = null
+            }
+        }
+    }
+
+    fun openPhotoChooser(forEdit: Boolean) {
+        isPickingForEdit = forEdit
+        showPhotoSourceDialog = true
+    }
+
+    fun launchCamera() {
+        try {
+            val uri = createTempComplaintPhotoUri(context)
+            tempCameraUri = uri
+            cameraLauncher.launch(uri)
+        } catch (_: Exception) {
+            val msg = "Camera is not available on this device. Please choose a photo from Gallery."
+            if (isPickingForEdit) editError = msg else formError = msg
+        }
+    }
 
     val businessNameMap = remember(businesses) {
         businesses.associate { (it.businessId ?: "") to it.businessName }
@@ -244,15 +325,105 @@ fun ComplaintScreen(
                         modifier = Modifier.align(Alignment.End)
                     )
 
-                    OutlinedTextField(
-                        value = imageUrlInput,
-                        onValueChange = { imageUrlInput = it },
-                        label = { Text("Evidence Image URL (Optional)") },
-                        placeholder = { Text("https://...") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    // Evidence Photo Picker (Camera or Gallery)
+                    Text(
+                        text = "Evidence Photo (Optional)",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PawConnectColors.TextPrimary
                     )
+
+                    if (selectedImageUri != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(170.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(1.dp, PawConnectColors.Border, RoundedCornerShape(12.dp))
+                                .clickable { fullScreenImageModel = selectedImageUri }
+                        ) {
+                            AsyncImage(
+                                model = selectedImageUri,
+                                contentDescription = "Selected Evidence Photo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            IconButton(
+                                onClick = { selectedImageUri = null },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp)
+                                    .size(30.dp)
+                                    .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Remove Photo",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { openPhotoChooser(forEdit = false) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Change Photo", fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = { selectedImageUri = null },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, PawConnectColors.Error),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = PawConnectColors.Error),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Remove", fontSize = 12.sp)
+                            }
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = PawConnectColors.SoftBlue.copy(alpha = 0.45f),
+                            border = BorderStroke(1.dp, PawConnectColors.Border),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { openPhotoChooser(forEdit = false) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AddAPhoto,
+                                    contentDescription = null,
+                                    tint = PawConnectColors.PrimaryBlue,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = "Take Photo or Choose from Gallery",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = PawConnectColors.PrimaryBlue
+                                    )
+                                    Text(
+                                        text = "Attach a photo of the damaged item or issue",
+                                        fontSize = 11.sp,
+                                        color = PawConnectColors.TextSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     formError?.let { err ->
                         Surface(
@@ -280,13 +451,32 @@ fun ComplaintScreen(
                                 formError = validationError
                             } else {
                                 isSubmitting = true
+                                formError = null
                                 scope.launch {
+                                    var uploadedUrl: String? = null
+                                    val localUri = selectedImageUri
+                                    if (localUri != null) {
+                                        val bytes = readCompressedImageBytes(context, localUri)
+                                        if (bytes == null) {
+                                            isSubmitting = false
+                                            formError = "Could not read the selected photo. Please pick another image."
+                                            return@launch
+                                        }
+                                        val uploadRes = complaintRepo.uploadComplaintImage(bytes)
+                                        if (uploadRes.isFailure) {
+                                            isSubmitting = false
+                                            formError = uploadRes.exceptionOrNull()?.message ?: "Photo upload failed."
+                                            return@launch
+                                        }
+                                        uploadedUrl = uploadRes.getOrNull()
+                                    }
+
                                     val dto = ComplaintDto(
                                         userId = uid,
                                         businessId = bizId,
                                         category = selectedCategory,
                                         description = description.trim(),
-                                        imageUrl = imageUrlInput.trim().ifBlank { null },
+                                        imageUrl = uploadedUrl,
                                         complaintStatus = "Pending"
                                     )
                                     val result = complaintRepo.submitComplaint(dto)
@@ -294,7 +484,7 @@ fun ComplaintScreen(
                                     result.onSuccess { saved ->
                                         receiptTicketId = saved.complaintId ?: "Generated"
                                         description = ""
-                                        imageUrlInput = ""
+                                        selectedImageUri = null
                                         selectedBusiness = null
                                         onRefresh()
                                     }.onFailure { e ->
@@ -386,6 +576,38 @@ fun ComplaintScreen(
                                 color = PawConnectColors.TextPrimary
                             )
 
+                            if (!item.imageUrl.isNullOrBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(140.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .border(1.dp, PawConnectColors.Border, RoundedCornerShape(10.dp))
+                                        .clickable { fullScreenImageModel = item.imageUrl }
+                                ) {
+                                    AsyncImage(
+                                        model = item.imageUrl,
+                                        contentDescription = "Evidence Photo",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Surface(
+                                        color = Color.Black.copy(alpha = 0.55f),
+                                        shape = RoundedCornerShape(6.dp),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "Tap to view photo",
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+
                             item.createdAt?.let {
                                 Text(
                                     text = "Submitted: ${it.take(19).replace("T", " ")}",
@@ -404,6 +626,8 @@ fun ComplaintScreen(
                                             editingComplaint = item
                                             editDescription = item.description
                                             editCategory = item.category
+                                            editExistingImageUrl = item.imageUrl
+                                            editNewImageUri = null
                                             editError = null
                                         },
                                         shape = RoundedCornerShape(10.dp),
@@ -453,6 +677,66 @@ fun ComplaintScreen(
         }
     }
 
+    // Camera or Gallery dialog
+    if (showPhotoSourceDialog) {
+        AlertDialog(
+            onDismissRequest = { showPhotoSourceDialog = false },
+            title = { Text("Attach Evidence Photo", fontWeight = FontWeight.Bold) },
+            text = { Text("Take a new photo with your camera or select one from your gallery.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showPhotoSourceDialog = false
+                    launchCamera()
+                }) {
+                    Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Take Photo")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showPhotoSourceDialog = false
+                    galleryLauncher.launch("image/*")
+                }) {
+                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Gallery")
+                }
+            }
+        )
+    }
+
+    // Full-screen photo viewer
+    if (fullScreenImageModel != null) {
+        Dialog(
+            onDismissRequest = { fullScreenImageModel = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.92f)),
+                contentAlignment = Alignment.Center
+            ) {
+                AsyncImage(
+                    model = fullScreenImageModel,
+                    contentDescription = "Full Screen Evidence Photo",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                IconButton(
+                    onClick = { fullScreenImageModel = null },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(24.dp)
+                        .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                }
+            }
+        }
+    }
+
     receiptTicketId?.let { ticketId ->
         AlertDialog(
             onDismissRequest = {
@@ -475,8 +759,9 @@ fun ComplaintScreen(
     }
 
     editingComplaint?.let { target ->
+        val previewModel: Any? = editNewImageUri ?: editExistingImageUrl
         AlertDialog(
-            onDismissRequest = { editingComplaint = null },
+            onDismissRequest = { if (!isSavingEdit) editingComplaint = null },
             title = { Text("Edit Complaint (${target.complaintId})", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -486,35 +771,91 @@ fun ComplaintScreen(
                         label = { Text("Updated Details (10–1000 chars)") },
                         minLines = 3
                     )
+
+                    if (previewModel != null) {
+                        AsyncImage(
+                            model = previewModel,
+                            contentDescription = "Evidence Preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(110.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { openPhotoChooser(forEdit = true) }) {
+                                Text("Replace Photo", fontSize = 12.sp)
+                            }
+                            TextButton(onClick = {
+                                editNewImageUri = null
+                                editExistingImageUrl = null
+                            }) {
+                                Text("Remove Photo", color = PawConnectColors.Error, fontSize = 12.sp)
+                            }
+                        }
+                    } else {
+                        TextButton(onClick = { openPhotoChooser(forEdit = true) }) {
+                            Icon(Icons.Default.AddAPhoto, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Attach Evidence Photo", fontSize = 12.sp)
+                        }
+                    }
+
                     editError?.let {
                         Text(text = it, color = PawConnectColors.Error, fontSize = 12.sp)
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    val err = ComplaintValidator.validate(target.businessId, editCategory, editDescription)
-                    if (err != null) {
-                        editError = err
-                    } else if (target.complaintId != null) {
-                        scope.launch {
-                            complaintRepo.updateComplaintDetails(
-                                complaintId = target.complaintId,
-                                businessId = target.businessId,
-                                category = editCategory,
-                                description = editDescription.trim(),
-                                imageUrl = target.imageUrl
-                            )
-                            editingComplaint = null
-                            onRefresh()
+                TextButton(
+                    enabled = !isSavingEdit,
+                    onClick = {
+                        val err = ComplaintValidator.validate(target.businessId, editCategory, editDescription)
+                        if (err != null) {
+                            editError = err
+                        } else if (target.complaintId != null) {
+                            isSavingEdit = true
+                            scope.launch {
+                                var finalImageUrl = editExistingImageUrl
+                                val newUri = editNewImageUri
+                                if (newUri != null) {
+                                    val bytes = readCompressedImageBytes(context, newUri)
+                                    if (bytes == null) {
+                                        isSavingEdit = false
+                                        editError = "Could not read the selected photo."
+                                        return@launch
+                                    }
+                                    val uploadRes = complaintRepo.uploadComplaintImage(bytes)
+                                    if (uploadRes.isFailure) {
+                                        isSavingEdit = false
+                                        editError = uploadRes.exceptionOrNull()?.message ?: "Photo upload failed."
+                                        return@launch
+                                    }
+                                    finalImageUrl = uploadRes.getOrNull()
+                                }
+
+                                complaintRepo.updateComplaintDetails(
+                                    complaintId = target.complaintId,
+                                    businessId = target.businessId,
+                                    category = editCategory,
+                                    description = editDescription.trim(),
+                                    imageUrl = finalImageUrl
+                                )
+                                isSavingEdit = false
+                                editingComplaint = null
+                                onRefresh()
+                            }
                         }
                     }
-                }) {
-                    Text("Save")
+                ) {
+                    Text(if (isSavingEdit) "Saving..." else "Save")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { editingComplaint = null }) {
+                TextButton(
+                    enabled = !isSavingEdit,
+                    onClick = { editingComplaint = null }
+                ) {
                     Text("Cancel")
                 }
             }
@@ -550,6 +891,51 @@ fun ComplaintScreen(
         )
     }
 }
+
+private fun createTempComplaintPhotoUri(context: Context): Uri {
+    val photoDir = File(context.cacheDir, "pet_photos").apply {
+        if (!exists()) mkdirs()
+    }
+    val photoFile = File(photoDir, "complaint_${System.currentTimeMillis()}.jpg")
+    return FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        photoFile
+    )
+}
+
+private suspend fun readCompressedImageBytes(context: Context, uri: Uri): ByteArray? =
+    withContext(Dispatchers.IO) {
+        try {
+            val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: return@withContext null
+            val bitmap = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+                ?: return@withContext rawBytes
+
+            val maxDimension = 1280
+            val scale = minOf(
+                1f,
+                maxDimension.toFloat() / maxOf(bitmap.width, bitmap.height).toFloat()
+            )
+            val targetBitmap = if (scale < 1f) {
+                Bitmap.createScaledBitmap(
+                    bitmap,
+                    (bitmap.width * scale).toInt(),
+                    (bitmap.height * scale).toInt(),
+                    true
+                )
+            } else {
+                bitmap
+            }
+
+            ByteArrayOutputStream().use { out ->
+                targetBitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                out.toByteArray()
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
 
 @Composable
 private fun ComplaintStatChip(

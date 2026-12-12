@@ -6,12 +6,34 @@ import com.example.pawconnect.data.remote.UserSession
 import com.example.pawconnect.data.remote.dto.ComplaintDto
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.storage.storage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** COMPLAINT table - users complain about a business; the business updates the status. */
 class ComplaintRepository {
     private val client = SupabaseClient.client
+
+    // Upload evidence photo to Supabase Storage and return its public URL
+    suspend fun uploadComplaintImage(imageBytes: ByteArray): Result<String> = withContext(Dispatchers.IO) {
+        val fileName = "complaint_${UserSession.userId ?: "user"}_${System.currentTimeMillis()}.jpg"
+        val candidateBuckets = listOf("complaint_images", "pet_images", "product_images")
+        var lastError: Exception? = null
+
+        for (bucketName in candidateBuckets) {
+            try {
+                val bucket = client.storage.from(bucketName)
+                bucket.upload(fileName, imageBytes) {
+                    upsert = true
+                }
+                return@withContext Result.success(bucket.publicUrl(fileName))
+            } catch (e: Exception) {
+                lastError = e
+                Log.w("ComplaintRepository", "Upload to bucket '$bucketName' failed: ${e.message}")
+            }
+        }
+        Result.failure(Exception(friendlyError(lastError ?: Exception(), "Failed to upload evidence photo.")))
+    }
 
     // Create: Submit a new complaint (FR 2.1, FR 2.2)
     suspend fun submitComplaint(complaint: ComplaintDto): Result<ComplaintDto> = withContext(Dispatchers.IO) {
