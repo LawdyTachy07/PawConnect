@@ -2,6 +2,7 @@ package com.example.pawconnect.user.service.logic
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.pawconnect.UserManagement.ui.WalletManager
 import com.example.pawconnect.data.mapper.toUserService
 import com.example.pawconnect.data.mapper.toUserServiceAppointment
 import com.example.pawconnect.data.remote.UserSession
@@ -106,8 +107,7 @@ class UserServiceViewModel(
         }
     }
 
-    // FR 8.1 / 8.2 - the database checks the slot (FR 8.8), saves it as Pending at today's price,
-    // and returns the AP#### reference shown in the confirmation
+    // FR 8.1 / 8.2 - checks wallet balance, saves booking as Pending, then deducts wallet & logs transaction
     private fun bookService(service: UserService, date: String, startTime: String, petName: String, remarks: String) {
         val userId = UserSession.userId
         if (userId == null) {
@@ -117,6 +117,17 @@ class UserServiceViewModel(
 
         viewModelScope.launch {
             _uiState.update { it.copy(isSubmittingBooking = true, bookingError = null) }
+
+            WalletManager.syncWithSupabase()
+            if (service.fee > 0.0 && WalletManager.balance < service.fee) {
+                _uiState.update {
+                    it.copy(
+                        isSubmittingBooking = false,
+                        bookingError = "Insufficient wallet balance (RM %.2f). Please top up in My Wallet first.".format(WalletManager.balance)
+                    )
+                }
+                return@launch
+            }
 
             val request = AppointmentDto(
                 userId = userId,
@@ -129,6 +140,13 @@ class UserServiceViewModel(
             appointmentRepository.bookAppointment(request)
                 .onSuccess { saved ->
                     val appointment = saved.toAppointment()
+                    if (service.fee > 0.0) {
+                        val ref = appointment.appointmentId.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                        WalletManager.deduct(
+                            amount = service.fee,
+                            description = "Service Booking: ${service.name}$ref"
+                        )
+                    }
                     _uiState.update { state ->
                         state.copy(
                             isSubmittingBooking = false,

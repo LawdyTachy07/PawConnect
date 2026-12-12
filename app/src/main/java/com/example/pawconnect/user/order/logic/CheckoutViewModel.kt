@@ -2,6 +2,7 @@ package com.example.pawconnect.user.order.logic
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.pawconnect.UserManagement.ui.WalletManager
 import com.example.pawconnect.data.repository.CartLine
 import com.example.pawconnect.data.repository.OrderRepository
 import com.example.pawconnect.data.repository.UserRepository
@@ -99,9 +100,21 @@ class CheckoutViewModel(
             }
         }
 
-        // 2. Create the ORDER + ORDER_ITEM rows in Supabase
+        // 2. Check wallet balance, create ORDER rows in Supabase, then deduct wallet & log transaction
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+
+            WalletManager.syncWithSupabase()
+            val totalAmount = state.total
+            if (WalletManager.balance < totalAmount) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = "Insufficient wallet balance (RM %.2f). Please top up in My Wallet first.".format(WalletManager.balance)
+                    )
+                }
+                return@launch
+            }
 
             val result = orderRepository.placeOrder(
                 cart = state.cartItems.map { CartLine(it.productId, it.quantity) },
@@ -111,10 +124,14 @@ class CheckoutViewModel(
             )
 
             if (result.isSuccess) {
+                val orderId = result.getOrNull()?.orderId
+                val txnTitle = if (!orderId.isNullOrBlank()) "Pet Shop Order ($orderId)" else "Pet Shop Order"
+                WalletManager.deduct(totalAmount, txnTitle)
+
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        placedOrderId = result.getOrNull()?.orderId,
+                        placedOrderId = orderId,
                         isOrderPlaced = true
                     )
                 }
