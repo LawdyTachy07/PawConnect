@@ -52,7 +52,7 @@ data class WalletTransaction(
 @Serializable
 private data class UserWalletRow(
     @SerialName("account_id") val accountId: String,
-    val balance: Double = 250.00
+    val balance: Double = 0.00
 )
 
 @Serializable
@@ -68,11 +68,11 @@ private data class WalletTransactionRow(
 
 /**
  * Shared wallet state holder synced per logged-in account in Supabase,
- * while keeping synchronous balance/deduct APIs for Shop & Service modules.
+ * while keeping synchronous balance/deduct/refund APIs for Shop & Service modules.
  */
 object WalletManager {
     private const val TAG = "WalletManager"
-    private const val INITIAL_BALANCE = 250.00
+    private const val INITIAL_BALANCE = 0.00
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var loadedAccountId: String? = null
@@ -84,19 +84,9 @@ object WalletManager {
         resetLocalState()
     }
 
-    private fun defaultWelcomeTxn(): WalletTransaction = WalletTransaction(
-        id = "TXN-1001",
-        title = "Initial Welcome Credit",
-        method = "PawConnect Bonus",
-        amount = INITIAL_BALANCE,
-        isTopUp = true,
-        timestamp = "01 Dec 2026, 10:00 AM"
-    )
-
     private fun resetLocalState() {
         balance = INITIAL_BALANCE
         transactions.clear()
-        transactions.add(defaultWelcomeTxn())
     }
 
     /** Called on logout so the next account never sees the previous user's wallet. */
@@ -105,7 +95,7 @@ object WalletManager {
         resetLocalState()
     }
 
-    /** Loads this logged-in account's balance & history from Supabase (creates initial RM 250 row if new). */
+    /** Loads this logged-in account's balance & history from Supabase (creates initial RM 0.00 row if new). */
     suspend fun syncWithSupabase(force: Boolean = false) {
         val accountId = UserSession.accountId
         if (accountId.isNullOrBlank()) {
@@ -129,10 +119,38 @@ object WalletManager {
                     }
                     .decodeList<WalletTransactionRow>()
 
-                balance = walletRow.balance
+                // Automatically strip the legacy RM 250 welcome credit from old accounts
+                val legacyWelcomeRows = txnRows.filter {
+                    it.txnId == "TXN-1001" || it.title.equals("Initial Welcome Credit", ignoreCase = true)
+                }
+                val cleanedBalance = if (legacyWelcomeRows.isNotEmpty()) {
+                    val bonusToRemove = legacyWelcomeRows.sumOf { it.amount }
+                    (walletRow.balance - bonusToRemove).coerceAtLeast(0.0)
+                } else {
+                    walletRow.balance
+                }
+                val cleanedTxns = txnRows.filterNot {
+                    it.txnId == "TXN-1001" || it.title.equals("Initial Welcome Credit", ignoreCase = true)
+                }
+
+                if (legacyWelcomeRows.isNotEmpty()) {
+                    runCatching {
+                        db.from("user_wallets").upsert(
+                            UserWalletRow(accountId = accountId, balance = cleanedBalance)
+                        )
+                        db.from("wallet_transactions").delete {
+                            filter {
+                                eq("account_id", accountId)
+                                eq("title", "Initial Welcome Credit")
+                            }
+                        }
+                    }
+                }
+
+                balance = cleanedBalance
                 transactions.clear()
                 transactions.addAll(
-                    txnRows.map {
+                    cleanedTxns.map {
                         WalletTransaction(
                             id = it.txnId,
                             title = it.title,
@@ -145,21 +163,9 @@ object WalletManager {
                 )
                 loadedAccountId = accountId
             } else {
-                // First time this account uses wallet: initialize RM 250 in Supabase
-                val welcome = defaultWelcomeTxn()
+                // First time this account uses wallet: initialize RM 0.00 in Supabase
                 db.from("user_wallets").upsert(
                     UserWalletRow(accountId = accountId, balance = INITIAL_BALANCE)
-                )
-                db.from("wallet_transactions").insert(
-                    WalletTransactionRow(
-                        txnId = welcome.id,
-                        accountId = accountId,
-                        title = welcome.title,
-                        method = welcome.method,
-                        amount = welcome.amount,
-                        isTopUp = welcome.isTopUp,
-                        timestampText = welcome.timestamp
-                    )
                 )
                 resetLocalState()
                 loadedAccountId = accountId
@@ -198,6 +204,11 @@ object WalletManager {
         return SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date())
     }
 
+    fun hasRefundFor(referenceId: String): Boolean {
+        if (referenceId.isBlank()) return false
+        return transactions.any { it.isTopUp && it.title.contains(referenceId, ignoreCase = true) }
+    }
+
     fun topUp(amount: Double, methodLabel: String) {
         if (amount > 0) {
             balance += amount
@@ -230,6 +241,22 @@ object WalletManager {
             return true
         }
         return false
+    }
+
+    fun refund(amount: Double, description: String = "Order / Booking Refund") {
+        if (amount > 0) {
+            balance += amount
+            val txn = WalletTransaction(
+                id = "TXN-${1000 + transactions.size + 1}",
+                title = description,
+                method = "PawConnect Wallet Refund",
+                amount = amount,
+                isTopUp = true,
+                timestamp = nowFormatted()
+            )
+            transactions.add(0, txn)
+            persistUpdate(balance, txn)
+        }
     }
 }
 
@@ -677,35 +704,44 @@ fun WalletScreen(
                     color = PawConnectColors.TextPrimary
                 )
 
-                WalletManager.transactions.forEach { txn ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(PawConnectColors.Background)
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                if (WalletManager.transactions.isEmpty()) {
+                    Text(
+                        text = "No transactions yet. Top up your wallet above to get started.",
+                        fontSize = 13.sp,
+                        color = PawConnectColors.TextSecondary,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                } else {
+                    WalletManager.transactions.forEach { txn ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(PawConnectColors.Background)
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = txn.title,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    color = PawConnectColors.TextPrimary
+                                )
+                                Text(
+                                    text = "${txn.method} • ${txn.timestamp}",
+                                    fontSize = 11.sp,
+                                    color = PawConnectColors.TextSecondary
+                                )
+                            }
                             Text(
-                                text = txn.title,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                color = PawConnectColors.TextPrimary
-                            )
-                            Text(
-                                text = "${txn.method} • ${txn.timestamp}",
-                                fontSize = 11.sp,
-                                color = PawConnectColors.TextSecondary
+                                text = if (txn.isTopUp) "+RM %.2f".format(txn.amount) else "-RM %.2f".format(txn.amount),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = if (txn.isTopUp) PawConnectColors.Success else PawConnectColors.Error
                             )
                         }
-                        Text(
-                            text = if (txn.isTopUp) "+RM %.2f".format(txn.amount) else "-RM %.2f".format(txn.amount),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = if (txn.isTopUp) PawConnectColors.Success else PawConnectColors.Error
-                        )
                     }
                 }
             }

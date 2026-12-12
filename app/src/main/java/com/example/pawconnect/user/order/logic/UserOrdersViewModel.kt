@@ -2,6 +2,7 @@ package com.example.pawconnect.user.order.logic
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.pawconnect.UserManagement.ui.WalletManager
 import com.example.pawconnect.data.mapper.toUserOrder
 import com.example.pawconnect.data.repository.OrderRepository
 import com.example.pawconnect.data.repository.ProductRepository
@@ -70,10 +71,22 @@ class UserOrdersViewModel(
 
     private fun cancelOrder(orderId: String) {
         viewModelScope.launch {
+            val targetOrder = orderRepository.fetchCustomerOrders().find { it.orderId == orderId }
             val result = orderRepository.cancelOrder(orderId)
             if (result.isSuccess) {
                 // the database also puts the units back into stock
-                _uiState.update { it.copy(successMessage = "Order #$orderId cancelled.") }
+                val refundAmount = targetOrder?.totalAmount ?: 0.0
+                val alreadyRefunded = targetOrder?.paymentStatus.equals("Refunded", ignoreCase = true)
+                if (refundAmount > 0.0 && !alreadyRefunded) {
+                    WalletManager.syncWithSupabase()
+                    WalletManager.refund(refundAmount, "Order Refund (#$orderId)")
+                    orderRepository.updatePaymentStatus(orderId, "Refunded")
+                    _uiState.update {
+                        it.copy(successMessage = "Order #$orderId cancelled & RM %.2f refunded to your wallet.".format(refundAmount))
+                    }
+                } else {
+                    _uiState.update { it.copy(successMessage = "Order #$orderId cancelled.") }
+                }
                 loadOrders()
             } else {
                 // e.g. "This order has already been shipped and cannot be cancelled."

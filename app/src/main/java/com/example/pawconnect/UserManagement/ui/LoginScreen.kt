@@ -404,10 +404,16 @@ fun LoginScreen(
                                 containerColor = PawConnectColors.ChipBlue,
                                 contentColor = PawConnectColors.PrimaryBlue
                             ),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Create User account", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(
+                                text = "Create User account",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2
+                            )
                         }
 
                         OutlinedButton(
@@ -421,10 +427,16 @@ fun LoginScreen(
                                 containerColor = PawConnectColors.ChipBlue,
                                 contentColor = PawConnectColors.PrimaryBlue
                             ),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Create Business account", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(
+                                text = "Create Business account",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2
+                            )
                         }
                     }
 

@@ -127,6 +127,9 @@ class CheckoutViewModel(
                 val orderId = result.getOrNull()?.orderId
                 val txnTitle = if (!orderId.isNullOrBlank()) "Pet Shop Order ($orderId)" else "Pet Shop Order"
                 WalletManager.deduct(totalAmount, txnTitle)
+                if (!orderId.isNullOrBlank()) {
+                    orderRepository.updatePaymentStatus(orderId, "Paid")
+                }
 
                 _uiState.update {
                     it.copy(

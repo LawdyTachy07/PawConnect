@@ -11,6 +11,7 @@ import com.example.pawconnect.data.remote.dto.ServiceDto
 import com.example.pawconnect.data.repository.AppointmentRepository
 import com.example.pawconnect.data.repository.BusinessRepository
 import com.example.pawconnect.data.repository.ServiceRepository
+import com.example.pawconnect.user.service.data.ServiceAppointmentStatus
 import com.example.pawconnect.user.service.data.UserService
 import com.example.pawconnect.user.service.data.UserServiceAppointment
 import com.example.pawconnect.user.service.data.UserServiceUiState
@@ -182,17 +183,35 @@ class UserServiceViewModel(
         }
     }
 
-    // FR 8.6 - the database records that the user cancelled and releases the slot
+    // FR 8.6 - cancels the appointment, releases the slot, and refunds the fee back to the wallet
     private fun cancelAppointment(appointmentId: String) {
         viewModelScope.launch {
+            val existing = _uiState.value.myAppointments.find { it.appointmentId == appointmentId }
             appointmentRepository.cancelAppointment(appointmentId)
                 .onSuccess { saved ->
                     val updated = saved.toAppointment()
-                    _uiState.update { state ->
-                        state.copy(
-                            myAppointments = state.myAppointments.map { if (it.appointmentId == updated.appointmentId) updated else it },
-                            successMessage = "Appointment #$appointmentId cancelled."
+                    val refundAmount = saved.bookedPrice ?: existing?.fee ?: updated.fee
+                    val alreadyCancelled = existing?.status == ServiceAppointmentStatus.CANCELLED
+
+                    WalletManager.syncWithSupabase()
+                    if (refundAmount > 0.0 && !alreadyCancelled && !WalletManager.hasRefundFor(appointmentId)) {
+                        WalletManager.refund(
+                            amount = refundAmount,
+                            description = "Service Refund: ${updated.serviceName} (#$appointmentId)"
                         )
+                        _uiState.update { state ->
+                            state.copy(
+                                myAppointments = state.myAppointments.map { if (it.appointmentId == updated.appointmentId) updated else it },
+                                successMessage = "Appointment #$appointmentId cancelled & RM %.2f refunded to your wallet.".format(refundAmount)
+                            )
+                        }
+                    } else {
+                        _uiState.update { state ->
+                            state.copy(
+                                myAppointments = state.myAppointments.map { if (it.appointmentId == updated.appointmentId) updated else it },
+                                successMessage = "Appointment #$appointmentId cancelled."
+                            )
+                        }
                     }
                 }
                 .onFailure { e ->
