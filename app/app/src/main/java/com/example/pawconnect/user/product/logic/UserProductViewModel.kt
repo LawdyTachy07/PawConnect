@@ -6,6 +6,7 @@ import com.example.pawconnect.data.mapper.toUserPetProduct
 import com.example.pawconnect.data.remote.UserSession
 import com.example.pawconnect.data.repository.BusinessRepository
 import com.example.pawconnect.data.repository.ProductRepository
+import com.example.pawconnect.user.product.data.CartPrefs
 import com.example.pawconnect.user.product.data.UserShopUiState
 import com.example.pawconnect.user.product.ui.UserShopUiEvent
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +26,9 @@ class UserProductViewModel(
     // The cart belongs to one customer - it is emptied if someone else logs in
     private var cartOwnerId: String? = UserSession.userId
 
+    // True once the cart saved on the phone has been loaded back
+    private var cartRestored = false
+
     init {
         loadProducts()
     }
@@ -35,12 +39,15 @@ class UserProductViewModel(
             is UserShopUiEvent.OnRefresh -> loadProducts()
             is UserShopUiEvent.OnSearchTextChange -> _uiState.update { it.copy(searchText = event.text) }
             is UserShopUiEvent.OnCategorySelected -> _uiState.update { it.copy(selectedCategory = event.category) }
-            is UserShopUiEvent.OnPriceSortSelected -> _uiState.update { it.copy(selectedPriceSort = event.sort) }
             is UserShopUiEvent.OnAddToCart -> addToCart(event.productId)
             is UserShopUiEvent.OnRemoveFromCart -> removeFromCart(event.productId)
-            is UserShopUiEvent.OnClearCart -> _uiState.update { it.copy(cart = emptyMap()) }
+            is UserShopUiEvent.OnClearCart -> {
+                _uiState.update { it.copy(cart = emptyMap()) }
+                saveCart()
+            }
             is UserShopUiEvent.OnDismissError -> _uiState.update { it.copy(errorMessage = null) }
             is UserShopUiEvent.OnProductClicked -> _uiState.update { it.copy(selectedProductId = event.productId) }
+            is UserShopUiEvent.OnPriceSortSelected -> _uiState.update { it.copy(selectedPriceSort = event.sort) }
             is UserShopUiEvent.OnCartClicked,
             is UserShopUiEvent.OnProfileClicked -> {
                 // Navigation is handled by UserShopRoute
@@ -55,7 +62,15 @@ class UserProductViewModel(
 
             if (cartOwnerId != UserSession.userId) {
                 cartOwnerId = UserSession.userId
+                cartRestored = false
                 _uiState.update { it.copy(cart = emptyMap()) }
+            }
+
+            // Bring back the cart this customer had before logging out / closing the app
+            if (!cartRestored && CartPrefs.isReady) {
+                val savedCart = CartPrefs.load(cartOwnerId)
+                cartRestored = true
+                _uiState.update { it.copy(cart = savedCart) }
             }
 
             // Shop names, so the details page can show who sells each product
@@ -73,7 +88,13 @@ class UserProductViewModel(
 
                 state.copy(isLoading = false, products = products, cart = checkedCart)
             }
+            saveCart()
         }
+    }
+
+    // Keep the phone copy of the cart the same as the cart on screen
+    private fun saveCart() {
+        if (cartRestored) CartPrefs.save(cartOwnerId, _uiState.value.cart)
     }
 
     private fun addToCart(productId: String) {
@@ -89,6 +110,7 @@ class UserProductViewModel(
                     state.copy(cart = state.cart + (productId to inCart + 1))
             }
         }
+        saveCart()
     }
 
     private fun removeFromCart(productId: String) {
@@ -100,5 +122,6 @@ class UserProductViewModel(
                 else -> state.copy(cart = state.cart + (productId to inCart - 1))
             }
         }
+        saveCart()
     }
 }

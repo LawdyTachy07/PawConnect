@@ -1,6 +1,5 @@
 package com.example.pawconnect.user.product.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -31,6 +30,7 @@ import com.example.pawconnect.ui.components.PawConnectTopAppBar
 import com.example.pawconnect.user.order.ui.CheckoutRoute
 import com.example.pawconnect.user.order.ui.UserOrdersRoute
 import com.example.pawconnect.user.product.data.UserShopUiState
+import com.example.pawconnect.user.product.data.CartPrefs
 import com.example.pawconnect.user.product.logic.UserProductViewModel
 
 /** The pages inside the Shop tab */
@@ -57,6 +57,7 @@ fun UserShopRoute(
     // and check the customer's orders for status changes
     LaunchedEffect(currentPage) {
         if (currentPage == ShopPage.SHOP) {
+            CartPrefs.init(context) // lets the cart be saved on the phone (survives logout)
             shopViewModel.onEvent(UserShopUiEvent.OnRefresh)
             ordersViewModel.onEvent(UserOrdersUiEvent.OnRefresh)
         }
@@ -80,11 +81,6 @@ fun UserShopRoute(
             is UserShopUiEvent.OnProfileClicked -> onProfileClick()
             else -> shopViewModel.onEvent(event)
         }
-    }
-
-    // Phone back button / gesture goes back one page inside the Shop tab instead of leaving the app
-    BackHandler(enabled = currentPage != ShopPage.SHOP) {
-        currentPage = if (currentPage == ShopPage.CHECKOUT) ShopPage.CART else ShopPage.SHOP
     }
 
     Scaffold(
