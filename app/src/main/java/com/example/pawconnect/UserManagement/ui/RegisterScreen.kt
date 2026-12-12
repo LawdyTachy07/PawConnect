@@ -332,7 +332,7 @@ fun RegisterScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isPartner) "PARTNER REGISTRATION" else "USER REGISTRATION",
+                                text = if (isPartner) "BUSINESS REGISTRATION" else "USER REGISTRATION",
                                 color = PawConnectColors.PrimaryBlue,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -340,7 +340,7 @@ fun RegisterScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = if (isPartner) "Create partner account" else "Create your account",
+                                text = if (isPartner) "Create business account" else "Create your account",
                                 color = PawConnectColors.TextPrimary,
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold
@@ -883,7 +883,7 @@ fun RegisterScreen(
                             )
                         } else {
                             Text(
-                                text = if (isPartner) "Create Partner account" else "Create User account",
+                                text = if (isPartner) "Create Business account" else "Create User account",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = PawConnectColors.White

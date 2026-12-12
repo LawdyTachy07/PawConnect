@@ -60,7 +60,7 @@ class AuthRepository {
     companion object {
         private const val TAG = "AuthRepository"
         private const val PHONE_TAKEN_MESSAGE =
-            "This phone number is already registered with an existing User or Partner account."
+            "This phone number is already registered with an existing User or Business account."
 
         // Phone numbers registered from this phone while the app is running, so a duplicate is
         // blocked at once even before the database answers.
@@ -80,7 +80,7 @@ class AuthRepository {
     }
 
     /**
-     * Is this phone number already used by another User or Partner account?
+     * Is this phone number already used by another User or Business account?
      * Asks the database function is_phone_registered(), which only answers true / false, so the
      * app never reads other people's ACCOUNT rows (#7). [excludeAccountId] = your own account,
      * when you are changing your number.
@@ -116,7 +116,7 @@ class AuthRepository {
 
     suspend fun register(details: RegistrationDetails): Result<UserProfile> {
         return try {
-            // Enforce 1 phone number = 1 User or Partner account
+            // Enforce 1 phone number = 1 User or Business account
             if (isPhoneAlreadyRegistered(details.phoneNo)) {
                 return Result.failure(Exception("PHONE_TAKEN: $PHONE_TAKEN_MESSAGE"))
             }

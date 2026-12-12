@@ -185,7 +185,7 @@ fun LoginScreen(
                             )
                             RolePill(
                                 selected = selectedRole == "business",
-                                label = "Partner",
+                                label = "Business",
                                 icon = Icons.Outlined.GridView,
                                 onClick = {
                                     selectedRole = "business"
@@ -360,7 +360,7 @@ fun LoginScreen(
                             )
                         } else {
                             Text(
-                                text = if (selectedRole == "user") "Login as User" else "Login as Partner",
+                                text = if (selectedRole == "user") "Login as User" else "Login as Business",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = PawConnectColors.White
@@ -424,7 +424,7 @@ fun LoginScreen(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Create Partner account", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text("Create Business account", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
 

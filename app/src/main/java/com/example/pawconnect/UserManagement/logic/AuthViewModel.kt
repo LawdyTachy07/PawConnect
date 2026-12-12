@@ -52,7 +52,7 @@ class AuthViewModel : ViewModel() {
                     if (profile.role != expectedRole) {
                         repository.logout()
                         WalletManager.reset()
-                        val actualLabel = if (profile.role == "business") "Partner" else "User"
+                        val actualLabel = if (profile.role == "business") "Business" else "User"
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
@@ -133,7 +133,7 @@ class AuthViewModel : ViewModel() {
                         raw.startsWith("PHONE_TAKEN:") -> raw.removePrefix("PHONE_TAKEN:").trim()
                         raw.startsWith("EMAIL_TAKEN:") -> raw.removePrefix("EMAIL_TAKEN:").trim()
                         raw.contains("already registered", ignoreCase = true) ->
-                            "This email is already registered. Each email can only be used for one role (User or Partner)."
+                            "This email is already registered. Each email can only be used for one role (User or Business)."
                         else -> raw
                     }
                     _uiState.update { it.copy(isLoading = false, errorMessage = friendlyMsg) }
