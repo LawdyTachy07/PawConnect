@@ -48,7 +48,7 @@ class UserProductViewModel(
         }
     }
 
-    // READ: all products from Supabase (the same rows the businesses manage)
+    //all products from Supabase (the same rows the businesses manage)
     private fun loadProducts() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
