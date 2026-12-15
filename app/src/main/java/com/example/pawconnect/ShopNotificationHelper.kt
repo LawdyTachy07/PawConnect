@@ -16,25 +16,12 @@ import com.example.pawconnect.data.remote.UserSession
 import com.example.pawconnect.user.order.data.OrderStatus
 import com.example.pawconnect.user.order.data.UserOrder
 
-/**
- * Phone notifications for Module 5 (Product Listing), Module 6 (Shopping Order)
- * and Unique Feature 3 (Low-Stock Notification).
- * Same style as PawConnectNotificationHelper (Member 2).
- *
- *  USER     - Order Placed, Order Status Update (shipped / completed)
- *  BUSINESS - New Order Received, Order Cancelled, Low Stock Alert
- *
- * The app remembers what it already announced (per account), so each event is shown only once.
- */
 object ShopNotificationHelper {
     private const val CHANNEL_ID = "pawconnect_shop_updates"
     private const val CHANNEL_NAME = "Shop & Order Updates"
     private const val PREFS = "pawconnect_shop_notifications"
     private const val PAW_BLUE = 0xFF3A7CB8.toInt()
 
-    // ---------------- USER ----------------
-
-    /** Right after checkout succeeds. */
     fun showOrderPlaced(context: Context, orderId: String, total: Double) {
         show(
             context,
@@ -42,17 +29,16 @@ object ShopNotificationHelper {
             title = "Order Placed",
             message = "Your order #$orderId (RM %.2f) has been placed. The shop will prepare it soon.".format(total)
         )
-        // remember it, so it is not announced again as a "status update"
+
         rememberStatus(context, "user", orderId, OrderStatus.PROCESSING)
     }
 
-    /** Called when the customer's orders are loaded: tells them about orders the business shipped / completed. */
     fun checkCustomerOrderUpdates(context: Context, orders: List<UserOrder>) {
         val firstTime = !hasHistory(context, "user")
         orders.forEach { order ->
             val oldStatus = lastStatus(context, "user", order.orderId)
             if (!firstTime && oldStatus != null && oldStatus != order.status.name) {
-                // Only changes made by the business (the customer cancels orders themselves, so no alert for that)
+
                 val message = when (order.status) {
                     OrderStatus.SHIPPED -> "Your order #${order.orderId} has been shipped and is on the way."
                     OrderStatus.COMPLETED -> "Your order #${order.orderId} has been completed. Thank you for shopping!"
@@ -67,9 +53,6 @@ object ShopNotificationHelper {
         markHistory(context, "user")
     }
 
-    // ---------------- BUSINESS ----------------
-
-    /** Called when the business's orders are loaded: new orders and orders the customer cancelled. */
     fun checkBusinessOrderUpdates(context: Context, orders: List<UserOrder>) {
         val firstTime = !hasHistory(context, "business")
         orders.forEach { order ->
@@ -97,7 +80,6 @@ object ShopNotificationHelper {
         markHistory(context, "business")
     }
 
-    /** Unique Feature 3: a product reached or fell below its minimum stock level. */
     fun notifyLowStock(context: Context, lowStockProducts: List<BusinessProduct>) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val key = "low_stock_${UserSession.accountId}"
@@ -113,13 +95,9 @@ object ShopNotificationHelper {
             }
             show(context, 3001, title, message)
         }
-        // products that were restocked can be announced again next time they run low
+
         prefs.edit().putStringSet(key, lowIds).apply()
     }
-
-    // Service appointment notifications (Module 7 & 8) live in ServiceNotificationHelper.
-
-    // ---------------- shared ----------------
 
     private fun show(context: Context, notificationId: Int, title: String, message: String) {
         createNotificationChannel(context)
@@ -171,7 +149,6 @@ object ShopNotificationHelper {
         }
     }
 
-    // Remembers each order's last status per account, e.g. "O0012" -> "SHIPPED"
     private fun statusKey(role: String, orderId: String) = "status_${role}_${UserSession.accountId}_$orderId"
     private fun historyKey(role: String) = "history_${role}_${UserSession.accountId}"
 
@@ -183,7 +160,6 @@ object ShopNotificationHelper {
             .putString(statusKey(role, orderId), status.name).apply()
     }
 
-    // The first time an account opens its orders, everything is just remembered (no flood of old alerts)
     private fun hasHistory(context: Context, role: String): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(historyKey(role), false)
 
@@ -191,6 +167,5 @@ object ShopNotificationHelper {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(historyKey(role), true).apply()
     }
 
-    /** "O0012" -> 12, used to give every order its own notification */
     private fun idNumber(orderId: String): Int = orderId.filter { it.isDigit() }.toIntOrNull() ?: orderId.hashCode() and 0xFFF
 }

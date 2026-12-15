@@ -14,19 +14,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/**
- * APPOINTMENT table - Module 8: Appointment Booking Management and
- * Unique Feature 4: Smart Appointment Scheduling.
- *
- * The rules live in the database (trigger "prepare_appointment"), so they hold no matter
- * which screen saves the booking. Its messages (e.g. "This time slot is fully booked.")
- * reach the user through friendlyError().
- */
 class AppointmentRepository {
     private val client = SupabaseClient.client
 
-    // FR 8.1 / 8.8 - every slot of the service on a date, with places left.
-    // When rescheduling, pass the booking's own id so it does not block itself.
     suspend fun fetchOpenSlots(serviceId: String, date: String, excludeAppointmentId: String? = null): Result<List<OpenSlotDto>> =
         withContext(Dispatchers.IO) {
             try {
@@ -44,7 +34,6 @@ class AppointmentRepository {
             }
         }
 
-    // FR 8.1 / 8.2 - saved as Pending at the current price; the database assigns the AP#### reference
     suspend fun bookAppointment(appointment: AppointmentDto): Result<AppointmentDto> = withContext(Dispatchers.IO) {
         try {
             val saved = client.from("appointments")
@@ -57,7 +46,6 @@ class AppointmentRepository {
         }
     }
 
-    // FR 8.5 - the database re-runs the scheduling checks and puts the booking back to Pending
     suspend fun rescheduleAppointment(appointmentId: String, date: String, startTime: String): Result<AppointmentDto> =
         withContext(Dispatchers.IO) {
             try {
@@ -78,8 +66,6 @@ class AppointmentRepository {
             }
         }
 
-    // FR 8.9 - cancels Pending bookings that reached their start time without being confirmed.
-    // pg_cron runs this every minute; calling it before loading keeps the lists correct even without it.
     suspend fun expireUnconfirmedAppointments() = withContext(Dispatchers.IO) {
         try {
             client.postgrest.rpc("expire_pending_appointments")
@@ -88,7 +74,6 @@ class AppointmentRepository {
         }
     }
 
-    // FR 8.4 - appointments of the logged-in user
     suspend fun fetchMyAppointments(): List<AppointmentDto> = withContext(Dispatchers.IO) {
         val uid = UserSession.userId ?: return@withContext emptyList()
         expireUnconfirmedAppointments()
@@ -106,7 +91,6 @@ class AppointmentRepository {
         }
     }
 
-    // FR 8.4 - appointments for all services of the logged-in business
     suspend fun fetchBusinessAppointments(businessId: String? = UserSession.businessId): List<AppointmentDto> =
         withContext(Dispatchers.IO) {
             if (businessId == null) return@withContext emptyList()
@@ -131,8 +115,6 @@ class AppointmentRepository {
             }
         }
 
-    // FR 8.3 / 8.6 / 8.7 - 'Confirmed', 'Rejected', 'Cancelled', 'Completed' or 'No-Show'.
-    // The database checks who may make the change and when, and records who cancelled.
     suspend fun updateStatus(appointmentId: String, status: String): Result<AppointmentDto> = withContext(Dispatchers.IO) {
         try {
             val saved = client.from("appointments")

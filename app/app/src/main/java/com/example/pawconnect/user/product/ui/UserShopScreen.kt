@@ -33,13 +33,8 @@ import com.example.pawconnect.user.product.data.UserShopUiState
 import com.example.pawconnect.user.product.data.CartPrefs
 import com.example.pawconnect.user.product.logic.UserProductViewModel
 
-/** The pages inside the Shop tab */
 private enum class ShopPage { SHOP, DETAIL, CART, CHECKOUT, ORDERS }
 
-/**
- * ROUTE: connects the shop ViewModel to the screens and moves between
- * Shop -> Cart -> Checkout -> My Orders (Module 5 + Module 6, customer side).
- */
 @Composable
 fun UserShopRoute(
     shopViewModel: UserProductViewModel = viewModel(),
@@ -53,29 +48,25 @@ fun UserShopRoute(
     val context = LocalContext.current
     var currentPage by rememberSaveable { mutableStateOf(ShopPage.SHOP) }
 
-    // Load the latest products (and stock) from Supabase whenever the shop page is shown,
-    // and check the customer's orders for status changes
     LaunchedEffect(currentPage) {
         if (currentPage == ShopPage.SHOP) {
-            CartPrefs.init(context) // lets the cart be saved on the phone (survives logout)
+            CartPrefs.init(context)
             shopViewModel.onEvent(UserShopUiEvent.OnRefresh)
             ordersViewModel.onEvent(UserOrdersUiEvent.OnRefresh)
         }
     }
 
-    // Phone notification: "Order Status Update" (e.g. the business shipped the order)
     LaunchedEffect(ordersState.orders, ordersState.isLoading) {
         if (!ordersState.isLoading) {
             ShopNotificationHelper.checkCustomerOrderUpdates(context, ordersState.orders)
         }
     }
 
-    // One place that decides what each event does: navigation here, everything else in the ViewModel
     val onEvent: (UserShopUiEvent) -> Unit = { event ->
         when (event) {
             is UserShopUiEvent.OnProductClicked -> {
-                shopViewModel.onEvent(event)        // remember which product
-                currentPage = ShopPage.DETAIL       // open its details page
+                shopViewModel.onEvent(event)
+                currentPage = ShopPage.DETAIL
             }
             is UserShopUiEvent.OnCartClicked -> currentPage = ShopPage.CART
             is UserShopUiEvent.OnProfileClicked -> onProfileClick()
@@ -114,7 +105,7 @@ fun UserShopRoute(
                 cartItems = uiState.cartItems,
                 onBackClick = { currentPage = ShopPage.CART },
                 onOrderPlaced = {
-                    // The order is in Supabase now: empty the cart and show My Orders
+
                     shopViewModel.onEvent(UserShopUiEvent.OnClearCart)
                     currentPage = ShopPage.ORDERS
                 }
@@ -139,9 +130,6 @@ fun UserShopRoute(
     }
 }
 
-/**
- * SCREEN: the product list. Only draws [state] and reports actions through [onEvent].
- */
 @Composable
 fun UserShopScreen(
     state: UserShopUiState,
@@ -207,7 +195,7 @@ private fun UserShopContent(
                 .fillMaxWidth()
                 .padding(16.dp)
         ) {
-            // Weekly Pick Banner
+
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE8D6)),
@@ -222,7 +210,6 @@ private fun UserShopContent(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Search & Cart Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -256,7 +243,6 @@ private fun UserShopContent(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Module 6: the customer's order history - a full-width card so it is clearly tappable
             Surface(
                 onClick = onMyOrdersClick,
                 modifier = Modifier.fillMaxWidth(),
@@ -318,7 +304,6 @@ private fun UserShopContent(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // FR 5.3: sort by price
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)

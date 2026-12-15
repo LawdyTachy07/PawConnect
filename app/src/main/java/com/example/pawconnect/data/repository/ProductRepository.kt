@@ -11,11 +11,9 @@ import io.github.jan.supabase.storage.storage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** PRODUCT table - Module 5 Product Listing + Unique Feature 3 Low-Stock Notification. */
 class ProductRepository {
     private val client = SupabaseClient.client
 
-    // 1. Shop page (customer): every product from every business (removed products are hidden)
     suspend fun fetchProducts(): List<ProductDto> = withContext(Dispatchers.IO) {
         try {
             client.from("products")
@@ -30,7 +28,6 @@ class ProductRepository {
         }
     }
 
-    // 2. Product detail
     suspend fun fetchProductById(productId: String): ProductDto? = withContext(Dispatchers.IO) {
         try {
             client.from("products")
@@ -42,7 +39,6 @@ class ProductRepository {
         }
     }
 
-    // 3. Several products at once, e.g. to show product names inside an order
     suspend fun fetchProductsByIds(productIds: List<String>): List<ProductDto> = withContext(Dispatchers.IO) {
         if (productIds.isEmpty()) return@withContext emptyList()
         try {
@@ -55,7 +51,6 @@ class ProductRepository {
         }
     }
 
-    // 4. Business listing page: products of the logged-in business
     suspend fun fetchMyProducts(): List<ProductDto> = withContext(Dispatchers.IO) {
         val businessId = UserSession.businessId ?: return@withContext emptyList()
         try {
@@ -63,7 +58,7 @@ class ProductRepository {
                 .select {
                     filter {
                         eq("business_id", businessId)
-                        eq("is_active", true)          // removed products are hidden
+                        eq("is_active", true)
                     }
                     order("created_at", Order.DESCENDING)
                 }
@@ -74,7 +69,6 @@ class ProductRepository {
         }
     }
 
-    // 5. Add a product (leave productId null - the database creates PR####)
     suspend fun addProduct(product: ProductDto): Result<ProductDto> = withContext(Dispatchers.IO) {
         try {
             val saved = client.from("products")
@@ -87,7 +81,6 @@ class ProductRepository {
         }
     }
 
-    // 6. Save an edited product (product.productId must be set)
     suspend fun updateProduct(product: ProductDto): Result<ProductDto> = withContext(Dispatchers.IO) {
         try {
             val productId = product.productId ?: throw IllegalStateException("Product ID is missing.")
@@ -105,7 +98,6 @@ class ProductRepository {
         }
     }
 
-    // 7. Restock: set a new stock number
     suspend fun updateStock(productId: String, newStock: Int): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             if (newStock < 0) throw IllegalStateException("Stock cannot be negative.")
@@ -120,10 +112,6 @@ class ProductRepository {
         }
     }
 
-    // 8. Delete a product.
-    //    Never ordered -> deleted completely (returns true).
-    //    Already in an order -> cannot be deleted (it keeps the order history), so it is
-    //    hidden instead with is_active = false (returns false).
     suspend fun deleteProduct(productId: String): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
             try {
@@ -131,7 +119,7 @@ class ProductRepository {
                     .delete { filter { eq("product_id", productId) } }
                 Result.success(true)
             } catch (e: PostgrestRestException) {
-                if (e.code != "23503") throw e          // 23503 = still used by ORDER_ITEM
+                if (e.code != "23503") throw e
                 client.from("products")
                     .update({ set("is_active", false) }) { filter { eq("product_id", productId) } }
                 Result.success(false)
@@ -142,8 +130,6 @@ class ProductRepository {
         }
     }
 
-    // 9. Upload a product photo to the "product_images" bucket and return its public link
-    //    (same way Member 2 uploads pet photos to "pet_images")
     suspend fun uploadProductImage(imageBytes: ByteArray): Result<String> = withContext(Dispatchers.IO) {
         try {
             val fileName = "product_${UserSession.businessId ?: "shop"}_${System.currentTimeMillis()}.jpg"

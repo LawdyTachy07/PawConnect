@@ -28,7 +28,6 @@ class PetProductBusinessViewModel(
         loadProducts()
     }
 
-    // THE SWITCHBOARD
     fun onEvent(event: PetProductUiEvent) {
         when (event) {
             is PetProductUiEvent.OnRefresh -> loadProducts()
@@ -38,12 +37,11 @@ class PetProductBusinessViewModel(
             is PetProductUiEvent.OnRestockProduct -> restockProduct(event.productId, event.amount)
             is PetProductUiEvent.OnDismissMessage -> _uiState.update { it.copy(errorMessage = null, successMessage = null) }
             is PetProductUiEvent.OnViewOrderClicked -> {
-                // Navigation is handled by PetProductBusinessRoute
+
             }
         }
     }
 
-    // READ: this business's products (from Supabase) + its latest order
     private fun loadProducts() {
         viewModelScope.launch {
             if (UserSession.businessId == null) {
@@ -56,7 +54,6 @@ class PetProductBusinessViewModel(
 
             val products = productRepository.fetchMyProducts().map { it.toBusinessProduct() }
 
-            // How many orders still need to be shipped (Pending / Processing)
             val ordersToShip = orderRepository.fetchBusinessOrders()
                 .count { it.orderStatus == null || it.orderStatus == "Pending" || it.orderStatus == "Processing" }
 
@@ -66,7 +63,6 @@ class PetProductBusinessViewModel(
         }
     }
 
-    // CREATE / UPDATE: upload the photo (if a new one was picked), then save the product
     private fun saveProduct(product: BusinessProduct, imageBytes: ByteArray?) {
         val businessId = UserSession.businessId
         if (businessId == null) {
@@ -77,7 +73,6 @@ class PetProductBusinessViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true, errorMessage = null) }
 
-            // 1. Photo: upload the new one, or keep the photo it already has
             var photoUrl = product.imageUrl
             if (imageBytes != null) {
                 val upload = productRepository.uploadProductImage(imageBytes)
@@ -90,7 +85,6 @@ class PetProductBusinessViewModel(
                 photoUrl = upload.getOrNull()
             }
 
-            // 2. Save: new product -> insert, existing product -> update
             val isNew = product.id.isBlank()
             val dto = product.toProductDto(businessId, photoUrl)
             val result = if (isNew) productRepository.addProduct(dto) else productRepository.updateProduct(dto)
@@ -112,13 +106,11 @@ class PetProductBusinessViewModel(
         }
     }
 
-    // DELETE
     private fun deleteProduct(productId: String) {
         viewModelScope.launch {
             val result = productRepository.deleteProduct(productId)
             if (result.isSuccess) {
-                // true  = deleted completely
-                // false = it was in past orders, so it is hidden from the shop but kept in those orders
+
                 val fullyDeleted = result.getOrNull() == true
                 _uiState.update { state ->
                     state.copy(
@@ -133,7 +125,6 @@ class PetProductBusinessViewModel(
         }
     }
 
-    // UPDATE: restock = current stock + amount
     private fun restockProduct(productId: String, amount: Int) {
         if (amount <= 0) return
         val current = _uiState.value.products.find { it.id == productId } ?: return

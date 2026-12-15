@@ -1,16 +1,9 @@
 package com.example.pawconnect.business.listings.data
 
-/**
- * Helper object to encode and decode custom designated pickup addresses and metadata embedded in pet description strings.
- * Delimiters: "\n[PICKUP_ADDRESS]: ", "[PICKUP_ADDRESS]: ", "\n[META]: ", "[META]: "
- */
 object PickupAddressHelper {
     private const val DELIMITER = "\n[PICKUP_ADDRESS]: "
     private const val ALT_DELIMITER = "[PICKUP_ADDRESS]: "
 
-    /**
-     * Extracts clean description bio without any [META] or [PICKUP_ADDRESS] tags.
-     */
     fun extractCleanDescription(rawDescription: String?): String {
         if (rawDescription.isNullOrBlank()) return ""
         val text = rawDescription.trim()
@@ -25,9 +18,6 @@ object PickupAddressHelper {
         return if (cutIndex != -1) text.substring(0, cutIndex).trim() else text
     }
 
-    /**
-     * Extracts activity level from [META]: activity=...|health=... tag in raw description.
-     */
     fun extractActivityLevel(rawDescription: String?): String? {
         if (rawDescription.isNullOrBlank()) return null
         val metaTag = "[META]:"
@@ -47,9 +37,6 @@ object PickupAddressHelper {
         return null
     }
 
-    /**
-     * Extracts health tags from [META]: activity=...|health=... tag in raw description.
-     */
     fun extractHealthTags(rawDescription: String?): String? {
         if (rawDescription.isNullOrBlank()) return null
         val metaTag = "[META]:"
@@ -69,9 +56,6 @@ object PickupAddressHelper {
         return null
     }
 
-    /**
-     * Extracts the custom pickup address from description if tagged, or returns null.
-     */
     fun extractCustomPickupAddress(rawDescription: String?): String? {
         if (rawDescription.isNullOrBlank()) return null
         val index1 = rawDescription.indexOf(DELIMITER)
@@ -87,9 +71,6 @@ object PickupAddressHelper {
         return null
     }
 
-    /**
-     * Encodes clean description and optional custom pickup address into description string for cloud database.
-     */
     fun encodeDescription(cleanDescription: String, customPickupAddress: String?): String {
         val cleanBio = cleanDescription.trim()
         val cleanAddr = customPickupAddress?.trim()

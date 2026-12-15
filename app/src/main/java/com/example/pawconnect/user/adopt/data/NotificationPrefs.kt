@@ -3,9 +3,6 @@ package com.example.pawconnect.user.adopt.data
 import android.content.Context
 import android.content.SharedPreferences
 
-/**
- * SharedPreferences helper to persist seen decision banners and cleared notification IDs.
- */
 object NotificationPrefs {
     private const val PREF_NAME = "pawconnect_notification_prefs"
     private const val KEY_SEEN_BANNERS = "seen_banner_keys"

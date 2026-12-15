@@ -19,7 +19,6 @@ import com.example.pawconnect.business.service.data.BusinessService
 import com.example.pawconnect.business.service.logic.ServiceValidator
 import com.example.pawconnect.user.service.data.MalaysiaTime
 
-/** FR 7.1 (publish), FR 7.2 (validation) and FR 7.4 (update) */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddEditServiceScreen(
@@ -45,9 +44,8 @@ fun AddEditServiceScreen(
     var endTime by remember(existingService?.id) { mutableStateOf(existingService?.endTime ?: "18:00") }
 
     var categoryExpanded by remember { mutableStateOf(false) }
-    var pickingTimeFor by remember { mutableStateOf<String?>(null) } // "start" or "end"
+    var pickingTimeFor by remember { mutableStateOf<String?>(null) }
 
-    // Validation state
     var attemptedSave by remember { mutableStateOf(false) }
     var nameError by remember { mutableStateOf<String?>(null) }
     var categoryError by remember { mutableStateOf<String?>(null) }

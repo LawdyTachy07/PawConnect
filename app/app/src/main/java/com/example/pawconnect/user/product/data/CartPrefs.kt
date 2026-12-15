@@ -3,11 +3,6 @@ package com.example.pawconnect.user.product.data
 import android.content.Context
 import android.content.SharedPreferences
 
-/**
- * Keeps each customer's cart on the phone (Module 6),
- * so it is still there after logging out or closing the app.
- * Saved as "PR0001:2,PR0003:1" under the key cart_<userId>.
- */
 object CartPrefs {
     private const val PREF_NAME = "pawconnect_cart_prefs"
     private const val KEY_PREFIX = "cart_"

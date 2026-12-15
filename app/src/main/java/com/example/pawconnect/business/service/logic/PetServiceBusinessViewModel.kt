@@ -21,14 +21,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** Business side of Module 7 (Service Listing) and Module 8 (Appointment Booking). */
 class PetServiceBusinessViewModel(
     private val serviceRepository: ServiceRepository = ServiceRepository(),
     private val appointmentRepository: AppointmentRepository = AppointmentRepository(),
     private val userRepository: UserRepository = UserRepository()
 ) : ViewModel() {
 
-    // user_id -> full name of each customer who booked one of this business's services (FR 8.3)
     private var customerNames: Map<String, String> = emptyMap()
 
     private val _uiState = MutableStateFlow(PetServiceUiState(isLoading = true))
@@ -61,7 +59,6 @@ class PetServiceBusinessViewModel(
         )
     }
 
-    // Looks up the names of customers not loaded yet, in one query (UserRepository.fetchUsersByIds)
     private suspend fun loadCustomerNames(appointments: List<AppointmentDto>) {
         val missing = appointments.map { it.userId }.filter { it !in customerNames }.distinct()
         if (missing.isEmpty()) return
@@ -96,7 +93,6 @@ class PetServiceBusinessViewModel(
         }
     }
 
-    // FR 7.1 (publish) and FR 7.4 (update)
     private fun saveService(service: BusinessService) {
         val businessId = UserSession.businessId
         if (businessId == null) {
@@ -113,7 +109,7 @@ class PetServiceBusinessViewModel(
 
             result.onSuccess { savedDto ->
                 val saved = savedDto.toBusinessService()
-                // FR 7.4: list upcoming bookings that no longer fit the new days / hours
+
                 val outsideSchedule = if (isNew) emptyList() else
                     serviceRepository.fetchAppointmentsOutsideSchedule(saved.id)
                         .also { loadCustomerNames(it) }
@@ -144,7 +140,6 @@ class PetServiceBusinessViewModel(
         }
     }
 
-    // FR 7.4: cancel the bookings that fall outside the new schedule (users are notified of the change)
     private fun cancelBookingsOutsideSchedule() {
         val toCancel = _uiState.value.bookingsOutsideSchedule
         _uiState.update { it.copy(bookingsOutsideSchedule = emptyList()) }
@@ -167,7 +162,6 @@ class PetServiceBusinessViewModel(
         }
     }
 
-    // FR 7.5: never booked -> deleted; has history -> deactivated; upcoming bookings -> refused
     private fun removeService(serviceId: String) {
         viewModelScope.launch {
             serviceRepository.removeService(serviceId)
@@ -191,7 +185,6 @@ class PetServiceBusinessViewModel(
         }
     }
 
-    // FR 8.3 (Confirm / Reject), FR 8.6 (Cancel), FR 8.7 (Completed / No-Show)
     private fun updateAppointmentStatus(appointmentId: String, status: ServiceAppointmentStatus) {
         viewModelScope.launch {
             appointmentRepository.updateStatus(appointmentId, status.label)

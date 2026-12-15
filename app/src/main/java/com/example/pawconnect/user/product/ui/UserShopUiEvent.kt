@@ -1,7 +1,5 @@
 package com.example.pawconnect.user.product.ui
 
-
-/** Everything the customer can do in the shop and cart. */
 sealed interface UserShopUiEvent {
     data object OnRefresh : UserShopUiEvent
     data class OnSearchTextChange(val text: String) : UserShopUiEvent
@@ -13,7 +11,6 @@ sealed interface UserShopUiEvent {
     data object OnDismissError : UserShopUiEvent
     data class OnProductClicked(val productId: String) : UserShopUiEvent
 
-    /** Navigation (handled by the Route, not the ViewModel) */
     data object OnCartClicked : UserShopUiEvent
     data object OnProfileClicked : UserShopUiEvent
 }

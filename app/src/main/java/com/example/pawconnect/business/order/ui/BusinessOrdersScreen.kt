@@ -23,9 +23,6 @@ import com.example.pawconnect.user.order.data.OrderStatus
 import com.example.pawconnect.user.order.data.UserOrder
 import com.example.pawconnect.user.order.ui.OrderStatusBadge
 
-/**
- * ROUTE: connects BusinessOrdersViewModel to the screen.
- */
 @Composable
 fun BusinessOrdersRoute(
     modifier: Modifier = Modifier,
@@ -34,12 +31,10 @@ fun BusinessOrdersRoute(
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
 
-    // Load new orders from Supabase every time the Orders tab opens
     LaunchedEffect(Unit) {
         viewModel.onEvent(BusinessOrdersUiEvent.OnRefresh)
     }
 
-    // Phone notification: "New Order Received" / "Order Cancelled"
     LaunchedEffect(uiState.orders, uiState.isLoading) {
         if (!uiState.isLoading) {
             ShopNotificationHelper.checkBusinessOrderUpdates(context, uiState.orders)
@@ -53,9 +48,6 @@ fun BusinessOrdersRoute(
     )
 }
 
-/**
- * SCREEN: only draws [state] and reports what the business does through [onEvent].
- */
 @Composable
 fun BusinessOrdersScreen(
     state: BusinessOrdersUiState,
@@ -79,7 +71,7 @@ fun BusinessOrdersScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Filter Chips Row
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -195,7 +187,6 @@ private fun BusinessOrderCard(
                 )
             }
 
-            // Net Payout Box (95% to partner after 5% platform fee)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -215,7 +206,6 @@ private fun BusinessOrderCard(
                 )
             }
 
-            // Action Buttons for Business Partner
             when (order.status) {
                 OrderStatus.PROCESSING -> {
                     Button(

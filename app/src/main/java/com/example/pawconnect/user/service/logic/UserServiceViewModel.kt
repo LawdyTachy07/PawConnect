@@ -41,7 +41,6 @@ sealed interface UserServiceUiEvent {
     object OnDismissMessage : UserServiceUiEvent
 }
 
-/** User side of Module 7 (browse services) and Module 8 (book, reschedule, cancel, history). */
 class UserServiceViewModel(
     private val serviceRepository: ServiceRepository = ServiceRepository(),
     private val appointmentRepository: AppointmentRepository = AppointmentRepository(),
@@ -51,7 +50,6 @@ class UserServiceViewModel(
     private val _uiState = MutableStateFlow(UserServiceUiState(isLoading = true))
     val uiState: StateFlow<UserServiceUiState> = _uiState.asStateFlow()
 
-    // Services and provider names, also for deactivated services that still appear in booking history
     private val serviceCache = mutableMapOf<String, ServiceDto>()
     private var providerNames: Map<String, String> = emptyMap()
 
@@ -86,7 +84,6 @@ class UserServiceViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
 
-            // FR 7.3: active services with each provider's real name
             val servicesJob = async { serviceRepository.fetchServices() }
             val businessesJob = async { businessRepository.fetchBusinesses() }
             val appointmentsJob = async { appointmentRepository.fetchMyAppointments() }
@@ -108,7 +105,6 @@ class UserServiceViewModel(
         }
     }
 
-    // FR 8.1 / 8.2 - checks wallet balance, saves booking as Pending, then deducts wallet & logs transaction
     private fun bookService(service: UserService, date: String, startTime: String, petName: String, remarks: String) {
         val userId = UserSession.userId
         if (userId == null) {
@@ -162,7 +158,6 @@ class UserServiceViewModel(
         }
     }
 
-    // FR 8.5 - goes back to Pending; the database re-checks the new slot
     private fun reschedule(appointment: UserServiceAppointment, date: String, startTime: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isSubmittingBooking = true, bookingError = null) }
@@ -183,7 +178,6 @@ class UserServiceViewModel(
         }
     }
 
-    // FR 8.6 - cancels the appointment, releases the slot, and refunds the fee back to the wallet
     private fun cancelAppointment(appointmentId: String) {
         viewModelScope.launch {
             val existing = _uiState.value.myAppointments.find { it.appointmentId == appointmentId }

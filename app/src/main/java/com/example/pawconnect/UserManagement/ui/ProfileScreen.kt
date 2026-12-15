@@ -91,7 +91,7 @@ fun ProfileScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Top Account Header Card
+
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = PawConnectColors.SoftBlue),
@@ -149,7 +149,6 @@ fun ProfileScreen(
                     color = PawConnectColors.TextPrimary
                 )
 
-                // Tile 1: Edit Profile (Module 1)
                 ProfileMenuTile(
                     icon = Icons.Default.Person,
                     title = if (user.isBusiness) "Edit Business Details" else "Edit Profile",
@@ -160,7 +159,6 @@ fun ProfileScreen(
                     }
                 )
 
-                // Tile 2: My Wallet & Payment (Shared via WalletManager)
                 if (!user.isBusiness) {
                     ProfileMenuTile(
                         icon = Icons.Default.AccountBalanceWallet,
@@ -173,7 +171,6 @@ fun ProfileScreen(
                     )
                 }
 
-                // Tile 3: Reports & Complaints (Module 2)
                 val complaintBadgeText = when {
                     pendingCount > 0 -> "$pendingCount Pending"
                     inReviewCount > 0 -> "$inReviewCount In Review"

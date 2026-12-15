@@ -61,9 +61,8 @@ fun ComplaintScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = My Complaints, 1 = Submit New
+    var selectedTab by remember { mutableIntStateOf(0) }
 
-    // Create form states (User)
     var selectedBusiness by remember { mutableStateOf<BusinessDto?>(null) }
     var businessDropdownExpanded by remember { mutableStateOf(false) }
     var selectedCategory by remember { mutableStateOf(ComplaintValidator.CATEGORIES.first()) }
@@ -74,17 +73,14 @@ fun ComplaintScreen(
     var isSubmitting by remember { mutableStateOf(false) }
     var receiptTicketId by remember { mutableStateOf<String?>(null) }
 
-    // List feedback states
     var listError by remember { mutableStateOf<String?>(null) }
     var listSuccess by remember { mutableStateOf<String?>(null) }
     var withdrawingId by remember { mutableStateOf<String?>(null) }
 
-    // Camera / Gallery picker states
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
     var showPhotoSourceDialog by remember { mutableStateOf(false) }
     var isPickingForEdit by remember { mutableStateOf(false) }
 
-    // Edit & Delete dialog states (User - FR 2.4 & FR 2.6)
     var editingComplaint by remember { mutableStateOf<ComplaintDto?>(null) }
     var editDescription by remember { mutableStateOf("") }
     var editCategory by remember { mutableStateOf("") }
@@ -94,10 +90,8 @@ fun ComplaintScreen(
     var editError by remember { mutableStateOf<String?>(null) }
     var deletingComplaint by remember { mutableStateOf<ComplaintDto?>(null) }
 
-    // Full-screen photo preview state
     var fullScreenImageModel by remember { mutableStateOf<Any?>(null) }
 
-    // Business filter state (FR 2.3 & FR 2.5)
     var statusFilter by remember { mutableStateOf("All") }
 
     val galleryLauncher = rememberLauncherForActivityResult(
@@ -330,7 +324,6 @@ fun ComplaintScreen(
                         modifier = Modifier.align(Alignment.End)
                     )
 
-                    // Evidence Photo Picker (Camera or Gallery)
                     Text(
                         text = "Evidence Photo (Optional)",
                         fontSize = 13.sp,
@@ -731,7 +724,6 @@ fun ComplaintScreen(
         }
     }
 
-    // Camera or Gallery dialog
     if (showPhotoSourceDialog) {
         AlertDialog(
             onDismissRequest = { showPhotoSourceDialog = false },
@@ -760,7 +752,6 @@ fun ComplaintScreen(
         )
     }
 
-    // Full-screen photo viewer
     if (fullScreenImageModel != null) {
         Dialog(
             onDismissRequest = { fullScreenImageModel = null },

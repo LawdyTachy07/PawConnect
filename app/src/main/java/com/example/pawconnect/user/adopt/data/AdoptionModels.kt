@@ -3,9 +3,6 @@ package com.example.pawconnect.user.adopt.data
 import android.content.Context
 import com.example.pawconnect.business.listings.data.PetPrefs
 
-/**
- * Represents a pet available for adoption.
- */
 data class Pet(
     val id: String = "",
     val businessId: String = "",
@@ -28,9 +25,6 @@ data class Pet(
     val customPickupAddress: String = ""
 )
 
-/**
- * Resolves effective pickup address: custom pickup address if set, else fallback shelter/business address.
- */
 fun Pet.getEffectivePickupAddress(context: Context? = null): String {
     val cloudPickup = pickupAddress?.takeIf { it.isNotBlank() }
     if (cloudPickup != null) return cloudPickup
@@ -46,9 +40,6 @@ fun Pet.getEffectivePickupAddress(context: Context? = null): String {
     return if (shelterAddress.isNotBlank()) shelterAddress else if (location.isNotBlank()) location else "Malaysia"
 }
 
-/**
- * Represents an adopter's lifestyle profile used for compatibility matching.
- */
 data class AdopterProfile(
     val housingType: String = "Apartment",
     val dailyFreeHours: Int = 1,
@@ -56,9 +47,6 @@ data class AdopterProfile(
     val hasCompletedQuiz: Boolean = false
 )
 
-/**
- * Represents an adoption application submitted by a user.
- */
 data class AdoptionApplication(
     val id: String = "",
     val petId: String = "",

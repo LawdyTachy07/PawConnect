@@ -1,18 +1,9 @@
--- =====================================================================================
--- PawConnect - Module 7 & 8 update for System Testing (report sections 5.7 / 5.8)
--- 1. Time slots start every 30 minutes (or every duration, if the service is shorter).
---    Updates prepare_appointment() (booking check) and open_slots() (slot list).
--- 2. Deactivates the old test service S0001 "Full Pet Grooming & Shower" (B0007).
---    It keeps its 2 Cancelled bookings as history and is hidden from users.
--- HOW TO RUN: Supabase Dashboard > SQL Editor > paste > Run. Safe to run again.
--- =====================================================================================
-
 create or replace function public.prepare_appointment()
 returns trigger language plpgsql security invoker set search_path to '' as $$
 declare
   s            public.services%rowtype;
   now_myt      timestamp := now() at time zone 'Asia/Kuala_Lumpur';
-  is_system    boolean   := current_user not in ('anon', 'authenticated');  -- SQL editor, scheduled job
+  is_system    boolean   := current_user not in ('anon', 'authenticated');
   is_customer  boolean;
   is_provider  boolean;
   check_slot   boolean;
@@ -26,7 +17,7 @@ begin
   is_provider := coalesce(s.business_id = public.my_business_id(), false);
 
   if tg_op = 'INSERT' then
-    -- FR 8.1 / 8.2: new bookings are always Pending, at the current price
+
     if not s.is_active then
       raise exception 'This service is no longer available for booking.';
     end if;
@@ -45,7 +36,7 @@ begin
     new.cancelled_by := old.cancelled_by;
 
     if check_slot then
-      -- FR 8.5: reschedule
+
       if not (is_customer or is_system) then
         raise exception 'Only the customer can reschedule this appointment.';
       end if;
@@ -55,11 +46,11 @@ begin
       if old_start <= now_myt then
         raise exception 'This appointment has already started and can no longer be rescheduled.';
       end if;
-      new.appointment_status := 'Pending';   -- a rescheduled booking goes back to Pending
+      new.appointment_status := 'Pending';
 
     elsif new.appointment_status <> old.appointment_status then
       case new.appointment_status
-        when 'Confirmed', 'Rejected' then        -- FR 8.3
+        when 'Confirmed', 'Rejected' then
           if not (is_provider or is_system) then
             raise exception 'Only the service provider can confirm or reject a booking.';
           end if;
@@ -70,7 +61,7 @@ begin
             raise exception 'This booking has already passed its start time.';
           end if;
 
-        when 'Cancelled' then                    -- FR 8.6 / 8.9
+        when 'Cancelled' then
           if old.appointment_status not in ('Pending','Confirmed') then
             raise exception 'Only Pending or Confirmed appointments can be cancelled.';
           end if;
@@ -87,7 +78,7 @@ begin
             raise exception 'This appointment has already started and can no longer be cancelled.';
           end if;
 
-        when 'Completed' then                    -- FR 8.7
+        when 'Completed' then
           if not (is_provider or is_system) then
             raise exception 'Only the service provider can complete an appointment.';
           end if;
@@ -98,7 +89,7 @@ begin
             raise exception 'An appointment can only be marked as Completed after its end time.';
           end if;
 
-        when 'No-Show' then                      -- FR 8.7
+        when 'No-Show' then
           if not (is_provider or is_system) then
             raise exception 'Only the service provider can mark a No-Show.';
           end if;
@@ -115,12 +106,12 @@ begin
     end if;
 
     if not check_slot then
-      new.end_time := old.end_time;   -- FR 7.4: later service changes never alter existing bookings
+      new.end_time := old.end_time;
     end if;
   end if;
 
   if check_slot then
-    -- FR 8.8 checks, all inside this one step
+
     new.end_time := new.start_time + make_interval(mins => s.duration_minutes);
 
     if not (to_char(new.appointment_date, 'Dy') = any (s.available_days)) then
@@ -131,7 +122,6 @@ begin
       raise exception 'The full appointment must fit between % and %.', left(s.start_time::text, 5), left(s.end_time::text, 5);
     end if;
 
-    -- slots start every 30 minutes (or every duration, if the service is shorter than 30 minutes)
     if (extract(epoch from (new.start_time - s.start_time))::int / 60) % least(s.duration_minutes, 30) <> 0 then
       raise exception 'Please choose one of the listed time slots.';
     end if;
@@ -168,7 +158,7 @@ language sql stable security definer set search_path to '' as $$
       from s,
            generate_series(p_date + s.start_time,
                             p_date + s.end_time - make_interval(mins => s.duration_minutes),
-                            make_interval(mins => least(s.duration_minutes, 30))) as gs  -- 30-min slot step
+                            make_interval(mins => least(s.duration_minutes, 30))) as gs
   ), counted as (
     select st, en, starts_at, cap,
            public.count_overlapping_bookings(p_service_id, p_date, st, en, p_exclude_appointment_id) as n
@@ -184,5 +174,4 @@ update public.services set is_active = false where service_id = 'S0001';
 
 notify pgrst, 'reload schema';
 
--- Check: slots for a 90-minute service now start every 30 minutes
 select service_id, service_name, is_active from public.services order by service_id;

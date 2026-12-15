@@ -8,11 +8,9 @@ import io.github.jan.supabase.postgrest.from
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** USER_PREFERENCE table - one row per user (animal type, breed, age range, size). */
 class PreferenceRepository {
     private val client = SupabaseClient.client
 
-    // The logged-in user's preference, or null if not saved yet
     suspend fun fetchMyPreference(): UserPreferenceDto? = withContext(Dispatchers.IO) {
         val uid = UserSession.userId ?: return@withContext null
         fetchPreferenceByUserId(uid)
@@ -30,7 +28,6 @@ class PreferenceRepository {
         }
     }
 
-    // Creates the row the first time, updates it after that
     suspend fun savePreference(preference: UserPreferenceDto): Result<UserPreferenceDto> =
         withContext(Dispatchers.IO) {
             try {

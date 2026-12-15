@@ -17,15 +17,11 @@ object UserRoutes {
     const val ORDERS = "user_orders"
 }
 
-/**
- * Optional NavHost version of Cart -> Checkout -> My Orders.
- * (The app currently moves between these pages inside UserShopRoute.)
- */
 fun NavGraphBuilder.userOrderNavGraph(
     navController: NavController,
     shopViewModel: UserProductViewModel
 ) {
-    // 1. Cart
+
     composable(UserRoutes.CART) {
         val state by shopViewModel.uiState.collectAsState()
         UserCartScreen(
@@ -36,7 +32,6 @@ fun NavGraphBuilder.userOrderNavGraph(
         )
     }
 
-    // 2. Module 6: Checkout
     composable(UserRoutes.CHECKOUT) {
         val state by shopViewModel.uiState.collectAsState()
         CheckoutRoute(
@@ -51,7 +46,6 @@ fun NavGraphBuilder.userOrderNavGraph(
         )
     }
 
-    // 3. Module 6: My Orders
     composable(UserRoutes.ORDERS) {
         UserOrdersRoute(onBackClick = { navController.popBackStack() })
     }

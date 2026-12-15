@@ -1,4 +1,3 @@
-
 package com.example.pawconnect.business.PetProduct.ui
 
 import androidx.compose.foundation.Image
@@ -67,16 +66,10 @@ fun ProductListingCard(
                 .padding(12.dp)
         ) {
 
-            // ---------------------------------
-            // PRODUCT INFORMATION
-            // ---------------------------------
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-
-                // PRODUCT IMAGE
 
                 Box(
                     modifier = Modifier
@@ -135,8 +128,6 @@ fun ProductListingCard(
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                // PRODUCT DETAILS
-
                 Column(
                     modifier = Modifier.weight(1f)
                 ) {
@@ -150,7 +141,6 @@ fun ProductListingCard(
 
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    // Product Category
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = MaterialTheme.colorScheme.primaryContainer
@@ -169,7 +159,6 @@ fun ProductListingCard(
 
                     Spacer(modifier = Modifier.height(5.dp))
 
-                    // Product Description
                     if (product.subtitle.isNotBlank()) {
                         Text(
                             text = product.subtitle,
@@ -180,7 +169,6 @@ fun ProductListingCard(
                         Spacer(modifier = Modifier.height(4.dp))
                     }
 
-                    // Product Price
                     Text(
                         text = "RM %.2f".format(product.price),
                         fontSize = 13.sp,
@@ -190,8 +178,6 @@ fun ProductListingCard(
                 }
 
                 Spacer(modifier = Modifier.width(5.dp))
-
-                // STOCK INFORMATION
 
                 Column(
                     horizontalAlignment = Alignment.End
@@ -235,18 +221,11 @@ fun ProductListingCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // ---------------------------------
-            // EDIT, DELETE AND RESTOCK BUTTONS
-            // ALL INSIDE PRODUCT CARD
-            // ---------------------------------
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-
-                // EDIT BUTTON
 
                 OutlinedButton(
                     onClick = onEditClick,
@@ -273,8 +252,6 @@ fun ProductListingCard(
                         fontSize = 11.sp
                     )
                 }
-
-                // DELETE BUTTON
 
                 OutlinedButton(
                     onClick = onDeleteClick,
@@ -306,8 +283,6 @@ fun ProductListingCard(
                     )
                 }
 
-                // RESTOCK BUTTON
-
                 Button(
                     onClick = onRestockClick,
                     modifier = Modifier.weight(1f),
@@ -329,10 +304,6 @@ fun ProductListingCard(
         }
     }
 }
-
-// ---------------------------------
-// PREVIEW
-// ---------------------------------
 
 @androidx.compose.ui.tooling.preview.Preview(
     showBackground = true

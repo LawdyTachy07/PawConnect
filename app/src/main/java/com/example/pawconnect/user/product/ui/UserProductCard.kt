@@ -41,7 +41,7 @@ fun UserProductCard(
     quantityInCart: Int,
     onAddToCart: () -> Unit,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit = {}                 // tap the card -> product details
+    onClick: () -> Unit = {}
 ) {
     Card(
         onClick = onClick,
@@ -143,8 +143,6 @@ fun UserProductCard(
         }
     }
 }
-
-
 
 @Preview(
     name = "User Product Card - Light",

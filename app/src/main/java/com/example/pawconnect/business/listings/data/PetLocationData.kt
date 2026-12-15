@@ -1,7 +1,7 @@
 package com.example.pawconnect.business.listings.data
 
 object PetLocationData {
-    // Preset data for Malaysia States & Cities
+
     val malaysiaStates = listOf(
         "Selangor", "Kuala Lumpur", "Penang", "Johor", "Perak",
         "Kedah", "Malacca", "Negeri Sembilan", "Pahang", "Sabah",
@@ -36,9 +36,6 @@ object PetLocationData {
         "Other"
     )
 
-    /**
-     * Resolves registered state and city from business address string against Malaysia location data.
-     */
     fun resolveShelterStateAndCity(businessAddress: String?): Pair<String, String> {
         if (businessAddress.isNullOrBlank()) return "Selangor" to "Petaling Jaya"
 

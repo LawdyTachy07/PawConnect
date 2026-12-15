@@ -45,7 +45,6 @@ fun UserServiceRoute(
         viewModel.onEvent(UserServiceUiEvent.OnRefresh)
     }
 
-    // FR 8.3 / 7.4 - tell the user about status changes made by the provider or the system
     LaunchedEffect(uiState.myAppointments, uiState.isLoading) {
         if (!uiState.isLoading) {
             ServiceNotificationHelper.checkUserAppointmentUpdates(context, uiState.myAppointments)
@@ -68,7 +67,7 @@ fun UserServiceShopScreen(
     showAppChrome: Boolean,
     modifier: Modifier = Modifier
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Packages, 1 = My Bookings
+    var selectedTab by remember { mutableIntStateOf(0) }
     var inspectingService by remember { mutableStateOf<UserService?>(null) }
     var bookingService by remember { mutableStateOf<UserService?>(null) }
     var reschedulingAppointment by remember { mutableStateOf<UserServiceAppointment?>(null) }
@@ -109,7 +108,7 @@ fun UserServiceShopScreen(
                     .fillMaxWidth()
                     .padding(16.dp)
             ) {
-                // Header Banner
+
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
@@ -133,7 +132,6 @@ fun UserServiceShopScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Navigation Tabs: Care Packages vs My Bookings
                 TabRow(selectedTabIndex = selectedTab) {
                     Tab(
                         selected = selectedTab == 0,
@@ -150,7 +148,7 @@ fun UserServiceShopScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 if (selectedTab == 0) {
-                    // Search Bar & Sort Dropdown
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -206,7 +204,6 @@ fun UserServiceShopScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Care Categories Chips
                     Text(text = "Care Categories", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(10.dp))
 
@@ -227,7 +224,6 @@ fun UserServiceShopScreen(
 
                     Spacer(modifier = Modifier.height(18.dp))
 
-                    // Packages Header
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -265,7 +261,7 @@ fun UserServiceShopScreen(
                         }
                     }
                 } else {
-                    // MY BOOKINGS TAB - FR 8.4 upcoming and past appointments
+
                     val nowKey = MalaysiaTime.nowKey()
                     val upcoming = state.upcomingAppointments(nowKey)
                     val past = state.pastAppointments(nowKey)
@@ -313,7 +309,7 @@ fun UserServiceShopScreen(
                                 CustomerAppointmentCard(
                                     appointment = appointment,
                                     nowKey = nowKey,
-                                    // a deactivated service has no open slots, so only active ones can be rescheduled
+
                                     canReschedule = state.services.any { it.id == appointment.serviceId },
                                     onRescheduleClick = { reschedulingAppointment = appointment },
                                     onCancelClick = { appointmentPendingCancel = appointment }
@@ -338,7 +334,6 @@ fun UserServiceShopScreen(
         )
     }
 
-    // FR 8.1 / 8.2 - book; the dialog stays open until the database answers
     bookingService?.let { service ->
         BookServiceDialog(
             service = service,
@@ -355,7 +350,6 @@ fun UserServiceShopScreen(
         )
     }
 
-    // FR 8.5 - reschedule to another open slot
     reschedulingAppointment?.let { appointment ->
         state.services.firstOrNull { it.id == appointment.serviceId }?.let { service ->
             BookServiceDialog(
@@ -375,7 +369,6 @@ fun UserServiceShopScreen(
         }
     }
 
-    // FR 8.2 - confirmation with the reference number (after booking or rescheduling)
     state.bookingConfirmation?.let { appointment ->
         LaunchedEffect(appointment) {
             bookingService = null
@@ -389,7 +382,6 @@ fun UserServiceShopScreen(
         )
     }
 
-    // FR 8.6
     appointmentPendingCancel?.let { appointment ->
         AlertDialog(
             onDismissRequest = { appointmentPendingCancel = null },

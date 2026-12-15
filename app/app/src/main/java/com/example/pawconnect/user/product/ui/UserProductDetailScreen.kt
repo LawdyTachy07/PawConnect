@@ -24,10 +24,6 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.pawconnect.user.product.data.UserShopUiState
 
-/**
- * SCREEN: full details of one product (like BiteSavers' food details page).
- * Uses the same state as the shop, so the cart buttons here and in the shop always match.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UserProductDetailScreen(
@@ -58,7 +54,7 @@ fun UserProductDetailScreen(
                     }
                 },
                 actions = {
-                    // Cart with the number of items
+
                     BadgedBox(
                         badge = { if (state.cartItemCount > 0) Badge { Text("${state.cartItemCount}") } },
                         modifier = Modifier.padding(end = 16.dp)
@@ -82,7 +78,7 @@ fun UserProductDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         if (inCart > 0) {
-                            // - qty +
+
                             OutlinedIconButton(onClick = { onEvent(UserShopUiEvent.OnRemoveFromCart(product.id)) }) {
                                 Icon(Icons.Default.Remove, contentDescription = "Remove one")
                             }
@@ -135,7 +131,7 @@ fun UserProductDetailScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Photo
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -161,7 +157,6 @@ fun UserProductDetailScreen(
                 }
             }
 
-            // Category + stock
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AssistChip(onClick = {}, label = { Text(product.category) })
                 AssistChip(
@@ -173,7 +168,6 @@ fun UserProductDetailScreen(
                 )
             }
 
-            // Name + price
             Text(product.name, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Text(
                 "RM %.2f".format(product.price),
@@ -182,7 +176,6 @@ fun UserProductDetailScreen(
                 color = MaterialTheme.colorScheme.primary
             )
 
-            // Sold by
             if (product.businessName.isNotBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Storefront, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -193,7 +186,6 @@ fun UserProductDetailScreen(
 
             HorizontalDivider()
 
-            // Description
             Text("Description", fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Text(
                 product.description.ifBlank { "No description provided." },
@@ -204,7 +196,6 @@ fun UserProductDetailScreen(
 
             HorizontalDivider()
 
-            // Stock info
             Text("Availability", fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Text(
                 when {

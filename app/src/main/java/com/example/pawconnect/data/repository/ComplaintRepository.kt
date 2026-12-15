@@ -10,11 +10,9 @@ import io.github.jan.supabase.storage.storage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** COMPLAINT table - users complain about a business; the business updates the status. */
 class ComplaintRepository {
     private val client = SupabaseClient.client
 
-    // Upload evidence photo to Supabase Storage and return its public URL
     suspend fun uploadComplaintImage(imageBytes: ByteArray): Result<String> = withContext(Dispatchers.IO) {
         val fileName = "complaint_${UserSession.userId ?: "user"}_${System.currentTimeMillis()}.jpg"
         val candidateBuckets = listOf("complaint_images", "pet_images", "product_images")
@@ -35,7 +33,6 @@ class ComplaintRepository {
         Result.failure(Exception(friendlyError(lastError ?: Exception(), "Failed to upload evidence photo.")))
     }
 
-    // Create: Submit a new complaint (FR 2.1, FR 2.2)
     suspend fun submitComplaint(complaint: ComplaintDto): Result<ComplaintDto> = withContext(Dispatchers.IO) {
         try {
             val saved = client.from("complaints")
@@ -48,7 +45,6 @@ class ComplaintRepository {
         }
     }
 
-    // Read: Complaints filed by the logged-in user (FR 2.3)
     suspend fun fetchMyComplaints(): List<ComplaintDto> = withContext(Dispatchers.IO) {
         val uid = UserSession.userId ?: return@withContext emptyList()
         try {
@@ -64,7 +60,6 @@ class ComplaintRepository {
         }
     }
 
-    // Read: Complaints about the logged-in business (FR 2.3, RBAC)
     suspend fun fetchBusinessComplaints(businessId: String? = UserSession.businessId): List<ComplaintDto> =
         withContext(Dispatchers.IO) {
             if (businessId == null) return@withContext emptyList()
@@ -81,7 +76,6 @@ class ComplaintRepository {
             }
         }
 
-    // Update: User edits their own Pending complaint details (FR 2.4)
     suspend fun updateComplaintDetails(
         complaintId: String,
         businessId: String,
@@ -115,7 +109,6 @@ class ComplaintRepository {
         }
     }
 
-    // Update: Business updates complaint status ('Pending', 'In Review', 'Resolved' or 'Dismissed') (FR 2.5)
     suspend fun updateStatus(complaintId: String, status: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             val updated = client.from("complaints")
@@ -135,7 +128,6 @@ class ComplaintRepository {
         }
     }
 
-    // Delete: User withdraws / deletes their own Pending complaint (FR 2.6)
     suspend fun deleteComplaint(complaintId: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             val uid = UserSession.userId

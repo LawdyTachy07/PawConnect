@@ -3,9 +3,6 @@ package com.example.pawconnect.business.listings.data
 import android.content.Context
 import android.content.SharedPreferences
 
-/**
- * SharedPreferences helper to persist local pet metadata (activityLevel, idealSpace, healthStatus, description, location, state, city, pickup location).
- */
 object PetPrefs {
     private const val PREF_NAME = "pawconnect_pet_prefs"
 

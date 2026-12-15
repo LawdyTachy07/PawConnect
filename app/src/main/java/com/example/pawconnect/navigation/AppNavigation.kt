@@ -7,5 +7,5 @@ import androidx.compose.ui.Modifier
 fun AppNavigation(
     modifier: Modifier = Modifier
 ) {
-    // App Navigation host placeholder
+
 }

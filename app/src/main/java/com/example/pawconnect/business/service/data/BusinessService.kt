@@ -12,8 +12,8 @@ data class BusinessService(
     val fee: Double,
     val capacity: Int = 1,
     val availableDays: List<String> = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat"),
-    val startTime: String = "09:00", // HH:MM
-    val endTime: String = "18:00", // HH:MM
+    val startTime: String = "09:00",
+    val endTime: String = "18:00",
     val isActive: Boolean = true,
     val imageUrl: String? = null,
     val imageUri: String? = null
@@ -38,7 +38,7 @@ data class PetServiceUiState(
     val isServiceSaved: Boolean = false,
     val services: List<BusinessService> = emptyList(),
     val appointments: List<UserServiceAppointment> = emptyList(),
-    // FR 7.4 - upcoming bookings that no longer fit an edited service's schedule
+
     val bookingsOutsideSchedule: List<UserServiceAppointment> = emptyList(),
     val errorMessage: String? = null,
     val successMessage: String? = null
@@ -48,7 +48,6 @@ data class PetServiceUiState(
     val totalServices: Int get() = activeServices.size
     val totalAppointments: Int get() = appointments.size
 
-    // FR 8.4
     fun upcomingAppointments(nowKey: String = MalaysiaTime.nowKey()): List<UserServiceAppointment> =
         appointments.filter { it.isUpcoming(nowKey) }
             .sortedWith(compareBy({ it.appointmentDate }, { it.startTime }))

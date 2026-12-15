@@ -24,8 +24,8 @@ import kotlinx.serialization.json.put
 @Serializable
 private data class AuthResponse(
     @SerialName("access_token") val accessToken: String? = null,
-    @SerialName("refresh_token") val refreshToken: String? = null,  // used to renew the session (#4)
-    @SerialName("expires_in") val expiresIn: Long? = null,          // seconds until access_token expires
+    @SerialName("refresh_token") val refreshToken: String? = null,
+    @SerialName("expires_in") val expiresIn: Long? = null,
     val user: AuthUser? = null,
     val id: String? = null,
     val msg: String? = null,
@@ -62,8 +62,6 @@ class AuthRepository {
         private const val PHONE_TAKEN_MESSAGE =
             "This phone number is already registered with an existing User or Business account."
 
-        // Phone numbers registered from this phone while the app is running, so a duplicate is
-        // blocked at once even before the database answers.
         private val knownRegisteredPhones = mutableSetOf<String>()
 
         fun rememberPhone(phoneNo: String?) {
@@ -79,14 +77,6 @@ class AuthRepository {
         }
     }
 
-    /**
-     * Is this phone number already used by another User or Business account?
-     * Asks the database function is_phone_registered(), which only answers true / false, so the
-     * app never reads other people's ACCOUNT rows (#7). [excludeAccountId] = your own account,
-     * when you are changing your number.
-     * The database also enforces the rule itself (trigger accounts_guard_phone), so this is the
-     * friendly early check, not the only one.
-     */
     suspend fun isPhoneAlreadyRegistered(phoneNo: String, excludeAccountId: String? = null): Boolean {
         val variants = AccountValidator.phoneVariants(phoneNo)
         if (excludeAccountId == null && variants.any { it in knownRegisteredPhones }) return true
@@ -102,7 +92,7 @@ class AuthRepository {
                 Log.e(TAG, "is_phone_registered error: ${e.message}", e)
                 return false
             }
-            // Older database without the function: look the number up directly
+
             try {
                 db.from("accounts")
                     .select { filter { isIn("phone_no", variants) } }
@@ -116,7 +106,7 @@ class AuthRepository {
 
     suspend fun register(details: RegistrationDetails): Result<UserProfile> {
         return try {
-            // Enforce 1 phone number = 1 User or Business account
+
             if (isPhoneAlreadyRegistered(details.phoneNo)) {
                 return Result.failure(Exception("PHONE_TAKEN: $PHONE_TAKEN_MESSAGE"))
             }
@@ -153,7 +143,6 @@ class AuthRepository {
                 return Result.failure(Exception(friendlyAuthError(authRes, "Registration failed. Please try again.")))
             }
 
-            // Record phone immediately upon successful sign-up
             rememberPhone(details.phoneNo)
 
             if (authRes.accessToken.isNullOrBlank()) {
@@ -226,11 +215,6 @@ class AuthRepository {
         }
     }
 
-    /**
-     * Update (Module 1 CRUD). #6: a new phone number must not belong to another account, and the
-     * ACCOUNT row and the USER / BUSINESS row are saved together by update_my_profile()
-     * (one database transaction: both change, or neither does).
-     */
     suspend fun updateProfile(
         current: UserProfile,
         phoneNo: String,
@@ -269,7 +253,6 @@ class AuthRepository {
         }
     }
 
-    // Older way (database without update_my_profile): three separate updates
     private suspend fun updateProfileStepByStep(
         current: UserProfile,
         phoneNo: String,
@@ -302,10 +285,6 @@ class AuthRepository {
         }
     }
 
-    /**
-     * Delete (Module 1 CRUD). #5: delete_my_account() removes the profile row, the ACCOUNT row
-     * AND the Supabase Auth user, so the email can be registered again. Then clears the session.
-     */
     suspend fun deleteAccount(current: UserProfile): Result<Unit> {
         if (UserSession.accessToken == null) return Result.failure(Exception("Not logged in. Please log in again."))
         return try {
@@ -324,7 +303,6 @@ class AuthRepository {
         }
     }
 
-    // Older way (database without delete_my_account): the Auth user stays behind
     private suspend fun deleteProfileRowsOnly(current: UserProfile) {
         val db = SupabaseClient.client
         if (current.isBusiness) {

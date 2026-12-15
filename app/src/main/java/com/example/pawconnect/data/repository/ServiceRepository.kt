@@ -13,14 +13,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** SERVICE table - Module 7: Service Listing Management. */
 class ServiceRepository {
     private val client = SupabaseClient.client
 
-    /** Result of removing a service (FR 7.5). */
     enum class RemoveResult { DELETED, DEACTIVATED }
 
-    // FR 7.3: Users only see active services
     suspend fun fetchServices(search: String? = null, category: String? = null): List<ServiceDto> =
         withContext(Dispatchers.IO) {
             try {
@@ -63,7 +60,6 @@ class ServiceRepository {
         }
     }
 
-    // A business sees all its services, including deactivated ones (kept for booking history)
     suspend fun fetchMyServices(businessId: String? = UserSession.businessId): List<ServiceDto> =
         withContext(Dispatchers.IO) {
             if (businessId == null) return@withContext emptyList()
@@ -80,7 +76,6 @@ class ServiceRepository {
             }
         }
 
-    // FR 7.1 - leave serviceId null, the database creates S####
     suspend fun addService(service: ServiceDto): Result<ServiceDto> = withContext(Dispatchers.IO) {
         try {
             Result.success(client.from("services").insert(service) { select() }.decodeSingle<ServiceDto>())
@@ -90,7 +85,6 @@ class ServiceRepository {
         }
     }
 
-    // FR 7.4 - existing bookings keep their own end time and booked price, so changes only affect new bookings
     suspend fun updateService(service: ServiceDto): Result<ServiceDto> = withContext(Dispatchers.IO) {
         try {
             val serviceId = service.serviceId ?: throw IllegalStateException("Service ID is missing.")
@@ -108,7 +102,6 @@ class ServiceRepository {
         }
     }
 
-    // FR 7.4 - upcoming bookings that no longer fit the service's days or hours
     suspend fun fetchAppointmentsOutsideSchedule(serviceId: String): List<AppointmentDto> = withContext(Dispatchers.IO) {
         try {
             client.postgrest
@@ -120,7 +113,6 @@ class ServiceRepository {
         }
     }
 
-    // FR 7.5 - deleted if never booked, deactivated if it has history, refused while it has upcoming bookings
     suspend fun removeService(serviceId: String): Result<RemoveResult> = withContext(Dispatchers.IO) {
         try {
             val outcome = client.postgrest

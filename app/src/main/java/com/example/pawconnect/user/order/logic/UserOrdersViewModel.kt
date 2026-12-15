@@ -26,14 +26,13 @@ class UserOrdersViewModel(
         loadOrders()
     }
 
-    // THE SWITCHBOARD
     fun onEvent(event: UserOrdersUiEvent) {
         when (event) {
             is UserOrdersUiEvent.OnRefresh -> loadOrders()
             is UserOrdersUiEvent.OnCancelOrder -> cancelOrder(event.orderId)
             is UserOrdersUiEvent.OnDismissMessage -> _uiState.update { it.copy(errorMessage = null, successMessage = null) }
             is UserOrdersUiEvent.OnNavigateBack -> {
-                // Navigation is handled by UserOrdersRoute
+
             }
         }
     }
@@ -43,18 +42,15 @@ class UserOrdersViewModel(
             _uiState.update { it.copy(isLoading = true) }
 
             try {
-                // 1. This customer's orders
+
                 val orders = orderRepository.fetchCustomerOrders()
 
-                // 2. All their items in one go
                 val items = orderRepository.fetchOrderItems(orders.mapNotNull { it.orderId })
 
-                // 3. Product names for those items
                 val productNames = productRepository
                     .fetchProductsByIds(items.map { it.productId })
                     .associate { it.productId.orEmpty() to it.productName }
 
-                // 4. ORDER + ORDER_ITEM rows -> order cards
                 val orderCards = orders.map { order ->
                     order.toUserOrder(
                         items = items.filter { it.orderId == order.orderId },
@@ -74,7 +70,7 @@ class UserOrdersViewModel(
             val targetOrder = orderRepository.fetchCustomerOrders().find { it.orderId == orderId }
             val result = orderRepository.cancelOrder(orderId)
             if (result.isSuccess) {
-                // the database also puts the units back into stock
+
                 val refundAmount = targetOrder?.totalAmount ?: 0.0
                 val alreadyRefunded = targetOrder?.paymentStatus.equals("Refunded", ignoreCase = true)
                 if (refundAmount > 0.0 && !alreadyRefunded) {
@@ -89,7 +85,7 @@ class UserOrdersViewModel(
                 }
                 loadOrders()
             } else {
-                // e.g. "This order has already been shipped and cannot be cancelled."
+
                 _uiState.update { it.copy(errorMessage = result.exceptionOrNull()?.message) }
             }
         }

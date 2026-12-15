@@ -4,7 +4,6 @@ object CheckoutValidator {
 
     private val nameFormat = Regex("""^[A-Za-z][A-Za-z\s.'@/-]*$""")
 
-    // Malaysian mobile: 01X-XXXXXXX(X) or +601X-XXXXXXX(X); spaces and dashes are ignored
     private val malaysianMobile = Regex("""^(\+?60|0)1\d{8,9}$""")
 
     fun validateName(name: String): String? {
@@ -18,7 +17,6 @@ object CheckoutValidator {
         }
     }
 
-    /** "012-345 6789" -> "0123456789" (how the phone number is saved in Supabase) */
     fun cleanPhone(phone: String): String = phone.trim().replace(" ", "").replace("-", "")
 
     fun validatePhone(phone: String): String? {

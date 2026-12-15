@@ -41,9 +41,6 @@ import com.example.pawconnect.business.listings.data.PickupAddressHelper
 import com.example.pawconnect.user.adopt.data.Pet
 import java.io.File
 
-/**
- * Full-screen page to Create or Edit a Pet Listing with rotation state persistence, strict validations and high-contrast styling.
- */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddEditPetScreen(
@@ -60,11 +57,9 @@ fun AddEditPetScreen(
     val initialSpace = if (initialPetKey.isNotBlank()) PetPrefs.getIdealSpace(context, initialPetKey, initialPet?.idealSpace ?: "Apartment") else (initialPet?.idealSpace ?: "Apartment")
     val initialHealth = if (initialPetKey.isNotBlank()) PetPrefs.getHealthStatus(context, initialPetKey, initialPet?.healthStatus ?: "Vaccinated • Neutered • Microchipped") else (initialPet?.healthStatus ?: "Vaccinated • Neutered • Microchipped")
 
-    // Parse and extract clean bio description and custom pickup address from cloud tag
     val rawDesc = if (initialPetKey.isNotBlank()) PetPrefs.getDescription(context, initialPetKey, initialPet?.description ?: "") else (initialPet?.description ?: "")
     val initialDesc = PickupAddressHelper.extractCleanDescription(rawDesc)
 
-    // Parse initial location (state & city) loaded directly from petArea, PetPrefs, or pet.location
     val initialPetArea = initialPet?.petArea?.takeIf { it.isNotBlank() }
         ?: initialPet?.location?.takeIf { it.isNotBlank() && !it.contains("No.") && it.contains(",") }
         ?: if (initialPetKey.isNotBlank()) PetPrefs.getLocation(context, initialPetKey, "") else ""
@@ -114,7 +109,6 @@ fun AddEditPetScreen(
         initialPet?.customPickupAddress ?: ""
     }
 
-    // Form fields state preserved across orientation changes
     var name by rememberSaveable { mutableStateOf(initialPet?.name ?: "") }
     var breed by rememberSaveable { mutableStateOf(initialPet?.breed.takeIf { !it.isNullOrBlank() } ?: "Dog") }
     var age by rememberSaveable { mutableIntStateOf(initialPet?.age ?: 1) }
@@ -130,12 +124,10 @@ fun AddEditPetScreen(
     var status by rememberSaveable { mutableStateOf(initialPet?.status.takeIf { !it.isNullOrBlank() } ?: "Available") }
     var imageUrl by rememberSaveable { mutableStateOf(initialPet?.imageUrl ?: "") }
 
-    // Health tags state
     var isVaccinated by rememberSaveable { mutableStateOf(initialHealth.contains("Vaccinated")) }
     var isNeutered by rememberSaveable { mutableStateOf(initialHealth.contains("Neutered")) }
     var isMicrochipped by rememberSaveable { mutableStateOf(initialHealth.contains("Microchipped")) }
 
-    // Auto-Enforce Designated Pickup Point on Cross-Location Pets
     val currentPetCity = if (selectedCity == "Other") customCity.trim() else selectedCity
     val isCrossLocation = remember(selectedState, currentPetCity, shelterState, shelterCity) {
         selectedState != shelterState || (currentPetCity.isNotBlank() && currentPetCity != shelterCity)
@@ -147,22 +139,18 @@ fun AddEditPetScreen(
         }
     }
 
-    // Status options based on new vs edit listing
     val statusOptions = remember(initialPet) {
         if (initialPet == null) listOf("Available", "Pending") else listOf("Available", "Pending", "Adopted")
     }
 
-    // UI Dialog States & Saving Feedback
     var isSaving by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showFullScreenPhotoViewer by remember { mutableStateOf(false) }
 
-    // Dropdown expanded states
     var breedDropdownExpanded by remember { mutableStateOf(false) }
     var stateDropdownExpanded by remember { mutableStateOf(false) }
     var cityDropdownExpanded by remember { mutableStateOf(false) }
 
-    // Validations Regex & Conditions
     val nameRegex = remember { Regex("^[a-zA-Z\\s\\-']+$") }
     val customCityRegex = remember { Regex("^[a-zA-Z0-9\\s.\\-]+$") }
     val addressCharRegex = remember { Regex("^[a-zA-Z0-9\\s.,#/( )\\-]+$") }
@@ -202,19 +190,16 @@ fun AddEditPetScreen(
         }
     } else null
 
-    // Mandatory Pet Photo when adding a new pet
     val photoErrorText = if (initialPet == null && imageUrl.isBlank()) "Pet photo is required." else null
 
     val isFormValid = nameErrorText == null && breedErrorText == null && photoErrorText == null && customCityErrorText == null && pickupAddressErrorText == null && description.length <= 1000
 
-    // Gallery Picker Launcher
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         uri?.let { imageUrl = it.toString() }
     }
 
-    // Camera Capture Launcher
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
@@ -306,7 +291,6 @@ fun AddEditPetScreen(
         }
     }
 
-    // High-Contrast Filter Chip Styling
     val highContrastChipColors = FilterChipDefaults.filterChipColors(
         selectedContainerColor = MaterialTheme.colorScheme.primary,
         selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
@@ -344,7 +328,7 @@ fun AddEditPetScreen(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Pet Photo Upload Box
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -373,7 +357,6 @@ fun AddEditPetScreen(
                         contentScale = ContentScale.Crop
                     )
 
-                    // Small top-right circular delete button
                     IconButton(
                         onClick = { imageUrl = "" },
                         enabled = !isSaving,
@@ -408,7 +391,6 @@ fun AddEditPetScreen(
                 }
             }
 
-            // Photo Source Action Buttons & Photo Validation Error
             Column {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -456,7 +438,6 @@ fun AddEditPetScreen(
                 }
             }
 
-            // Pet Name Field with Max 25 chars and live counter
             Column {
                 OutlinedTextField(
                     value = name,
@@ -485,7 +466,6 @@ fun AddEditPetScreen(
                 )
             }
 
-            // Breed / Species Field with ExposedDropdownMenuBox presets (readOnly = true)
             Column {
                 ExposedDropdownMenuBox(
                     expanded = breedDropdownExpanded && !isSaving,
@@ -530,7 +510,6 @@ fun AddEditPetScreen(
                 }
             }
 
-            // Age Selector (Range: 0..30 yrs)
             Column {
                 Text(
                     text = "Age: " + if (age == 0) "Under 1 year (Baby / Puppy / Kitten)" else "$age yrs old",
@@ -545,7 +524,6 @@ fun AddEditPetScreen(
                 )
             }
 
-            // Gender Segmented Selector Chips
             Column {
                 Text(
                     text = "Gender",
@@ -566,7 +544,6 @@ fun AddEditPetScreen(
                 }
             }
 
-            // Health Status Chips using FlowRow
             Column {
                 Text(
                     text = "Health & Medical Status",
@@ -604,7 +581,6 @@ fun AddEditPetScreen(
                 }
             }
 
-            // Compatibility Requirements (Ideal Space & Activity Level)
             Column {
                 Text(
                     text = "Ideal Housing Space",
@@ -645,14 +621,12 @@ fun AddEditPetScreen(
                 }
             }
 
-            // Malaysia State & City Cascading Dropdowns (readOnly = true)
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = "Location (Malaysia State & City)",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                 )
 
-                // State Dropdown
                 ExposedDropdownMenuBox(
                     expanded = stateDropdownExpanded && !isSaving,
                     onExpandedChange = { if (!isSaving) stateDropdownExpanded = !stateDropdownExpanded }
@@ -691,7 +665,6 @@ fun AddEditPetScreen(
                     }
                 }
 
-                // City Dropdown
                 val cityOptions = malaysiaCitiesMap[selectedState] ?: emptyList()
                 ExposedDropdownMenuBox(
                     expanded = cityDropdownExpanded && !isSaving,
@@ -729,7 +702,6 @@ fun AddEditPetScreen(
                     }
                 }
 
-                // Custom City Field revealed when "Other" is selected
                 if (selectedCity == "Other") {
                     OutlinedTextField(
                         value = customCity,
@@ -753,7 +725,6 @@ fun AddEditPetScreen(
                     )
                 }
 
-                // Pickup Location Selection Section
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "Self-Pickup Address Option",
@@ -833,7 +804,6 @@ fun AddEditPetScreen(
                 }
             }
 
-            // Status Selector (Available/Pending for new, Available/Pending/Adopted for edit)
             Column {
                 Text(
                     text = "Listing Status",
@@ -854,7 +824,6 @@ fun AddEditPetScreen(
                 }
             }
 
-            // Description with Max 1000 Live Counter
             Column {
                 OutlinedTextField(
                     value = description,
@@ -881,7 +850,6 @@ fun AddEditPetScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Save Action Button
             Button(
                 onClick = {
                     if (isFormValid) {
@@ -929,7 +897,6 @@ fun AddEditPetScreen(
         }
     }
 
-    // Full-Screen Photo Viewer Dialog
     if (showFullScreenPhotoViewer && imageUrl.isNotBlank()) {
         Dialog(
             onDismissRequest = { showFullScreenPhotoViewer = false },
@@ -967,7 +934,6 @@ fun AddEditPetScreen(
         }
     }
 
-    // Error Alert Dialog to display exact Supabase / Storage / RLS / Network failure exception message
     if (errorMessage != null) {
         AlertDialog(
             onDismissRequest = { errorMessage = null },
@@ -982,9 +948,6 @@ fun AddEditPetScreen(
     }
 }
 
-/**
- * Creates a FileProvider Uri for a temporary photo file in cache/pet_photos.
- */
 private fun createTempPhotoUri(context: Context): Uri {
     val photoDir = File(context.cacheDir, "pet_photos").apply {
         if (!exists()) mkdirs()

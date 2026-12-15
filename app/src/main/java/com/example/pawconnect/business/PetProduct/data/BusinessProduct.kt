@@ -1,4 +1,3 @@
-
 package com.example.pawconnect.business.PetProduct.data
 
 data class BusinessProduct(
@@ -17,10 +16,6 @@ data class BusinessProduct(
     val subtitle: String = ""
 ) {
 
-    /**
-     * Unique Feature 3: a product needs a low-stock alert when its stock
-     * reaches or falls below its minimum stock level (sold out included).
-     */
     val isLowStock: Boolean
         get() = !status.equals("INACTIVE", ignoreCase = true) &&
                 stockQuantity <= minStockLevel

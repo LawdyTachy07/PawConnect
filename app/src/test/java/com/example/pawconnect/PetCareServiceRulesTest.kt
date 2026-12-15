@@ -11,10 +11,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Module 7 & 8 rules from the report (FR 7.2, FR 8.4 - 8.7). */
 class PetCareServiceRulesTest {
-
-    // ---------- FR 7.2 ----------
 
     @Test fun price_mustBeGreaterThanZero() {
         assertNotNull(ServiceValidator.validateFee("0"))
@@ -53,8 +50,6 @@ class PetCareServiceRulesTest {
         assertNull(ServiceValidator.validateCategory("Veterinary"))
         assertNotNull(ServiceValidator.validateCategory("Bathing"))
     }
-
-    // ---------- FR 8.4 - 8.7 (Malaysia time keys "yyyy-MM-dd HH:mm") ----------
 
     private fun appt(status: ServiceAppointmentStatus) = UserServiceAppointment(
         appointmentId = "AP0001", serviceId = "S0001", serviceName = "Grooming", category = "Grooming",

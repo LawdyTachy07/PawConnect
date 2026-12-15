@@ -39,9 +39,6 @@ import com.example.pawconnect.user.adopt.data.Pet
 import com.example.pawconnect.user.adopt.data.getEffectivePickupAddress
 import com.example.pawconnect.user.adopt.logic.LifestyleCompatibilityMatcher
 
-/**
- * Business Pet Listing & Adoption Requests Management Screen with rotation state persistence.
- */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BusinessListingsScreen(
@@ -88,7 +85,6 @@ fun BusinessListingsScreen(
         editingPetId = null
     }
 
-    // Application Action Confirmation states
     var applicationToApprove by remember { mutableStateOf<AdoptionApplication?>(null) }
     var applicationToReject by remember { mutableStateOf<AdoptionApplication?>(null) }
     var applicationToDelete by remember { mutableStateOf<AdoptionApplication?>(null) }
@@ -106,7 +102,6 @@ fun BusinessListingsScreen(
 
     val pendingAppsCount = visibleApplications.count { it.status == "Pending" }
 
-    // Grouping Applications by Pet for Filter Chips
     val petApplicationCounts = remember(visibleApplications, petListings) {
         val countMap = visibleApplications.groupingBy { it.petId }.eachCount()
         petListings.filter { countMap.containsKey(it.id) }.map { pet ->
@@ -114,7 +109,6 @@ fun BusinessListingsScreen(
         }
     }
 
-    // Filter & Sort Applications (Highest Match Score First)
     val filteredApplications = remember(visibleApplications, selectedPetFilterId) {
         val list = if (selectedPetFilterId == null) {
             visibleApplications
@@ -127,7 +121,6 @@ fun BusinessListingsScreen(
     val noteCharRegex = remember { Regex("^[a-zA-Z0-9\\s.,!?'\"()\\-/:]+$") }
     val noteWordsRegex = remember { Regex(".*[a-zA-Z]{2,}.*") }
 
-    // Full screen Add / Edit Pet Listing mode
     if (showAddEditScreen) {
         AddEditPetScreen(
             initialPet = petToEdit,
@@ -183,7 +176,7 @@ fun BusinessListingsScreen(
         modifier = modifier.fillMaxSize()
     ) {
         if (selectedTabIndex == 0) {
-            // Tab 1: Pet Listings Catalogue
+
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 16.dp),
@@ -253,7 +246,7 @@ fun BusinessListingsScreen(
                 }
             }
         } else {
-            // Tab 2: Adoption Requests
+
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 16.dp),
@@ -294,7 +287,6 @@ fun BusinessListingsScreen(
                     }
                 }
 
-                // Pet Filter Chips for Applications
                 item {
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -352,7 +344,6 @@ fun BusinessListingsScreen(
         }
     }
 
-    // Modal 1: Applicant Detail Modal Sheet
     if (viewingApplication != null) {
         val app = viewingApplication
         val pet = petListings.find { it.id == app.petId }
@@ -380,7 +371,6 @@ fun BusinessListingsScreen(
         )
     }
 
-    // Modal 2: Delete Pet Confirmation Dialog
     if (petToDelete != null) {
         AlertDialog(
             onDismissRequest = { petToDelete = null },
@@ -405,7 +395,6 @@ fun BusinessListingsScreen(
         )
     }
 
-    // Modal 3: Delete Rejected Application Confirmation Dialog
     if (applicationToDelete != null) {
         val app = applicationToDelete!!
         AlertDialog(
@@ -433,7 +422,6 @@ fun BusinessListingsScreen(
         )
     }
 
-    // Modal 4: Cancel Approved Application No-Show Confirmation Dialog
     if (applicationToCancelNoShow != null) {
         val app = applicationToCancelNoShow!!
         AlertDialog(
@@ -459,7 +447,6 @@ fun BusinessListingsScreen(
         )
     }
 
-    // Modal 5: Approve Application Confirmation Dialog with Pickup Deadline Presets
     if (applicationToApprove != null) {
         val app = applicationToApprove!!
         val pet = petListings.find { it.id == app.petId }
@@ -574,7 +561,6 @@ fun BusinessListingsScreen(
         )
     }
 
-    // Modal 6: Reject Application Confirmation Dialog with Quick-Select Reason Chips & Custom Notes Input
     if (applicationToReject != null) {
         val app = applicationToReject!!
         var selectedReasonChip by remember { mutableStateOf("Location too far for self-pickup") }
@@ -653,9 +639,6 @@ fun BusinessListingsScreen(
     }
 }
 
-/**
- * Pet Listing Catalogue Card displaying Area and Pickup Address cleanly
- */
 @Composable
 private fun PetListingCard(
     pet: Pet,
@@ -828,9 +811,6 @@ private fun PetListingCard(
     }
 }
 
-/**
- * Adoption Request Card (Clickable to open ApplicantDetailModalSheet) with 52.dp Pet Thumbnail
- */
 @Composable
 private fun AdoptionRequestCard(
     application: AdoptionApplication,
@@ -858,7 +838,7 @@ private fun AdoptionRequestCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 52.dp rounded pet thumbnail
+
                 Box(
                     modifier = Modifier
                         .size(52.dp)
@@ -1017,9 +997,6 @@ private fun AdoptionRequestCard(
     }
 }
 
-/**
- * Enriched Applicant Detail Modal Sheet displaying Pet Photo + Zoom, Handover/No-Show Controls & skipPartiallyExpanded = true
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ApplicantDetailModalSheet(
@@ -1063,7 +1040,7 @@ private fun ApplicantDetailModalSheet(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Header Row with Title, Match Score & Top-Right Close Button
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1104,7 +1081,6 @@ private fun ApplicantDetailModalSheet(
                 }
             }
 
-            // Full Uncropped Pet Photo Container
             if (pet != null) {
                 Box(
                     modifier = Modifier
@@ -1221,7 +1197,6 @@ private fun ApplicantDetailModalSheet(
                 }
             }
 
-            // Handover & No-Show Controls for Approved applications
             if (application.status == "Approved") {
                 if (isHandoverCompleted) {
                     Surface(
@@ -1323,7 +1298,6 @@ private fun ApplicantDetailModalSheet(
         }
     }
 
-    // Full-screen image preview dialog for Pet in Applicant Detail Sheet
     if (showFullImagePreview && pet?.imageUrl?.isNotBlank() == true) {
         Dialog(onDismissRequest = { showFullImagePreview = false }) {
             Surface(

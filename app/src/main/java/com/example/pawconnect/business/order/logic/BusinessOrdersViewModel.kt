@@ -27,7 +27,6 @@ class BusinessOrdersViewModel(
         loadOrders()
     }
 
-    // THE SWITCHBOARD
     fun onEvent(event: BusinessOrdersUiEvent) {
         when (event) {
             is BusinessOrdersUiEvent.OnRefresh -> loadOrders()
@@ -43,13 +42,11 @@ class BusinessOrdersViewModel(
             _uiState.update { it.copy(isLoading = true) }
 
             try {
-                // 1. Orders that contain this business's products
+
                 val orders = orderRepository.fetchBusinessOrders()
 
-                // 2. Their items (Supabase only returns this business's own items)
                 val items = orderRepository.fetchOrderItems(orders.mapNotNull { it.orderId })
 
-                // 3. Product names + customers (for orders placed without delivery details)
                 val productNames = productRepository
                     .fetchProductsByIds(items.map { it.productId })
                     .associate { it.productId.orEmpty() to it.productName }
@@ -57,7 +54,6 @@ class BusinessOrdersViewModel(
                     .fetchUsersByIds(orders.map { it.userId })
                     .associateBy { it.userId }
 
-                // 4. ORDER + ORDER_ITEM rows -> order cards
                 val orderCards = orders.map { order ->
                     order.toUserOrder(
                         items = items.filter { it.orderId == order.orderId },
@@ -80,7 +76,7 @@ class BusinessOrdersViewModel(
                 _uiState.update { it.copy(successMessage = "Order #$orderId marked as ${newStatus.lowercase()}.") }
                 loadOrders()
             } else {
-                // e.g. the customer cancelled the order a moment ago
+
                 _uiState.update { it.copy(errorMessage = result.exceptionOrNull()?.message) }
                 loadOrders()
             }

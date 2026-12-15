@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.sp
 fun PawConnectTopAppBar(
     subtitle: String = "Happy Tails Pet Centre",
     initials: String = "HT",
-    onProfileClick: () -> Unit = {} // Click initials badge to toggle User/Business during testing
+    onProfileClick: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -33,7 +33,7 @@ fun PawConnectTopAppBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Logo and application name
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -68,7 +68,6 @@ fun PawConnectTopAppBar(
                 }
             }
 
-            // Role / Profile Initials Badge
             Surface(
                 onClick = onProfileClick,
                 modifier = Modifier.size(40.dp),

@@ -15,18 +15,11 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** One line in the cart: which product and how many. */
 data class CartLine(val productId: String, val quantity: Int)
 
-/** ORDER + ORDER_ITEM tables - Module 6 Shopping Order. */
 class OrderRepository {
     private val client = SupabaseClient.client
 
-    // 1. Checkout: create the ORDER (with the delivery details) and one ORDER_ITEM per cart line.
-    //    The database copies unit_price from the product, checks the stock, takes the units
-    //    out of stock and calculates subtotal + total_amount.
-    //    The database function place_order() does it all in ONE transaction: if any line fails
-    //    (e.g. not enough stock), nothing is saved at all - no half-filled order is left behind.
     suspend fun placeOrder(
         cart: List<CartLine>,
         recipientName: String,
@@ -64,8 +57,6 @@ class OrderRepository {
         }
     }
 
-    // Older way (database without place_order): separate inserts; on failure the order is
-    // marked 'Cancelled' so its stock goes back
     private suspend fun placeOrderStepByStep(
         uid: String,
         cart: List<CartLine>,
@@ -97,13 +88,11 @@ class OrderRepository {
             throw e
         }
 
-        // read it again to get total_amount calculated by the database
         return client.from("orders")
             .select { filter { eq("order_id", orderId) } }
             .decodeSingle<OrderDto>()
     }
 
-    // 2. Orders of the logged-in customer (newest first)
     suspend fun fetchCustomerOrders(): List<OrderDto> = withContext(Dispatchers.IO) {
         val currentUserId = UserSession.userId ?: return@withContext emptyList()
         try {
@@ -119,8 +108,6 @@ class OrderRepository {
         }
     }
 
-    // 3. Orders that contain the logged-in business's products (newest first).
-    //    The database only returns this business's own order items.
     suspend fun fetchBusinessOrders(): List<OrderDto> = withContext(Dispatchers.IO) {
         if (UserSession.businessId == null) return@withContext emptyList()
         try {
@@ -143,8 +130,6 @@ class OrderRepository {
         }
     }
 
-    // 4. The items of several orders at once
-    //    (a customer gets all items; a business only gets the items of its own products)
     suspend fun fetchOrderItems(orderIds: List<String>): List<OrderItemDto> = withContext(Dispatchers.IO) {
         if (orderIds.isEmpty()) return@withContext emptyList()
         try {
@@ -157,7 +142,6 @@ class OrderRepository {
         }
     }
 
-    // 5. 'Pending', 'Processing', 'Shipped', 'Completed' or 'Cancelled'
     suspend fun updateOrderStatus(orderId: String, status: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             client.from("orders")
@@ -169,7 +153,6 @@ class OrderRepository {
         }
     }
 
-    // 6. 'Unpaid', 'Paid' or 'Refunded'
     suspend fun updatePaymentStatus(orderId: String, status: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             client.from("orders")

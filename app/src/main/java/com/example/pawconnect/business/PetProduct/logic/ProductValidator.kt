@@ -1,9 +1,5 @@
 package com.example.pawconnect.business.PetProduct.logic
 
-/**
- * Input validation rules for Module 5 (Product Listing Management).
- * Every function returns an error message, or null when the input is valid.
- */
 object ProductValidator {
 
     const val MIN_NAME_LENGTH = 3
@@ -12,7 +8,6 @@ object ProductValidator {
     const val MAX_PRICE = 10_000.0
     const val MAX_STOCK = 9_999
 
-    /** Set to false if you want to allow adding a product without a photo. */
     const val REQUIRE_PHOTO_ON_ADD = true
 
     private val priceFormat = Regex("""^\d+(\.\d{1,2})?$""")

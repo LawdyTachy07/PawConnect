@@ -21,9 +21,6 @@ import com.example.pawconnect.user.order.data.UserOrder
 import com.example.pawconnect.user.order.data.UserOrdersUiState
 import com.example.pawconnect.user.order.logic.UserOrdersViewModel
 
-/**
- * ROUTE: connects UserOrdersViewModel to the screen.
- */
 @Composable
 fun UserOrdersRoute(
     onBackClick: () -> Unit,
@@ -32,12 +29,10 @@ fun UserOrdersRoute(
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
 
-    // Always show the latest status (the business may have shipped the order)
     LaunchedEffect(Unit) {
         viewModel.onEvent(UserOrdersUiEvent.OnRefresh)
     }
 
-    // Phone notification: "Order Status Update" when the business shipped / completed an order
     LaunchedEffect(uiState.orders, uiState.isLoading) {
         if (!uiState.isLoading) {
             ShopNotificationHelper.checkCustomerOrderUpdates(context, uiState.orders)
@@ -55,9 +50,6 @@ fun UserOrdersRoute(
     )
 }
 
-/**
- * SCREEN: only draws [state] and reports what the customer does through [onEvent].
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UserOrdersScreen(
@@ -202,7 +194,6 @@ private fun UserOrderCard(
                 OrderStatusBadge(status = order.status)
             }
 
-            // Processing -> Shipped -> Completed
             OrderProgressTracker(status = order.status)
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
@@ -239,7 +230,7 @@ private fun UserOrderCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    // FR 6.2: delivery fee is part of the total the customer paid
+
                     Text(
                         text = if (order.deliveryFee == 0.0) "Delivery: FREE" else "Delivery: RM %.2f".format(order.deliveryFee),
                         style = MaterialTheme.typography.bodySmall,
@@ -269,7 +260,6 @@ private fun UserOrderCard(
     }
 }
 
-/** Shows where the order is: Processing -> Shipped -> Completed (or Cancelled). */
 @Composable
 private fun OrderProgressTracker(status: OrderStatus) {
     if (status == OrderStatus.CANCELLED) {

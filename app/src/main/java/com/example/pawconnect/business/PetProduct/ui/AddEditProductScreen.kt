@@ -1,4 +1,3 @@
-
 package com.example.pawconnect.business.PetProduct.ui
 
 import android.content.Context
@@ -48,8 +47,8 @@ fun AddEditProductScreen(
     existingProduct: BusinessProduct? = null,
     otherProductNames: List<String> = emptyList(),
     onBackClick: () -> Unit = {},
-    isSaving: Boolean = false,                 // true while Supabase is saving (button disabled)
-    saveError: String? = null,                 // error from Supabase, e.g. photo upload failed
+    isSaving: Boolean = false,
+    saveError: String? = null,
     onSaveProduct: (BusinessProduct) -> Unit
 ) {
     val isEditing = existingProduct != null
@@ -76,7 +75,7 @@ fun AddEditProductScreen(
     var selectedImageUri by remember(existingProduct?.id) {
         mutableStateOf<String?>(existingProduct?.imageUri)
     }
-    // Per-field error messages (null = no error)
+
     var attemptedSave by remember { mutableStateOf(false) }
     var photoError by remember { mutableStateOf<String?>(null) }
     var nameError by remember { mutableStateOf<String?>(null) }
@@ -104,7 +103,6 @@ fun AddEditProductScreen(
         ).all { it == null }
     }
 
-    // 1. Choose a photo from the gallery
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
@@ -114,7 +112,6 @@ fun AddEditProductScreen(
         }
     }
 
-    // 2. Take a new photo with the camera (same way as the pet photo in Add Pet)
     val context = LocalContext.current
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
     val cameraLauncher = rememberLauncherForActivityResult(
@@ -136,7 +133,6 @@ fun AddEditProductScreen(
         }
     }
 
-    // "Take Photo / Choose from Gallery" pop-up when the photo box is tapped
     var showPhotoOptions by remember { mutableStateOf(false) }
     if (showPhotoOptions) {
         AlertDialog(
@@ -170,7 +166,6 @@ fun AddEditProductScreen(
         mutableStateOf(false)
     }
 
-    // Same categories as the PRODUCT table in the data dictionary
     val productCategories = ProductCategory.ALL
 
     Scaffold(
@@ -209,7 +204,6 @@ fun AddEditProductScreen(
                 fontWeight = FontWeight.Bold
             )
 
-            // Product image
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -278,7 +272,6 @@ fun AddEditProductScreen(
                 FieldErrorText(message)
             }
 
-            // Two clear buttons under the photo
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -301,7 +294,6 @@ fun AddEditProductScreen(
                 }
             }
 
-            // Product name
             OutlinedTextField(
                 value = productName,
                 onValueChange = {
@@ -320,8 +312,6 @@ fun AddEditProductScreen(
                 }
             )
 
-            // Category
-            // Product Category Dropdown
             ExposedDropdownMenuBox(
                 expanded = categoryExpanded,
                 onExpandedChange = {
@@ -379,7 +369,6 @@ fun AddEditProductScreen(
                 }
             }
 
-            // Product subtitle / description
             OutlinedTextField(
                 value = subtitle,
                 onValueChange = {
@@ -399,7 +388,6 @@ fun AddEditProductScreen(
                 }
             )
 
-            // Price
             OutlinedTextField(
                 value = price,
                 onValueChange = {
@@ -417,7 +405,6 @@ fun AddEditProductScreen(
                 singleLine = true
             )
 
-            // Stock quantity
             OutlinedTextField(
                 value = stockQuantity,
                 onValueChange = {
@@ -443,7 +430,6 @@ fun AddEditProductScreen(
                 singleLine = true
             )
 
-            // Minimum stock level
             OutlinedTextField(
                 value = minimumStock,
                 onValueChange = {
@@ -517,7 +503,7 @@ fun AddEditProductScreen(
                     attemptedSave = true
                     if (validateAll()) {
                         val newProduct = BusinessProduct(
-                            id = existingProduct?.id ?: "",   // empty = new product, Supabase creates PR####
+                            id = existingProduct?.id ?: "",
                             name = productName.trim(),
                             category = category.trim(),
                             subtitle = subtitle.trim(),
@@ -568,7 +554,6 @@ fun AddEditProductScreen(
     }
 }
 
-/** Red error text, or a grey hint when there is no error. */
 @Composable
 private fun SupportingLine(error: String?, hint: String = "") {
     when {
@@ -601,9 +586,6 @@ private fun ImageResourcePlaceholder(imageRes: Int) {
     )
 }
 
-/**
- * Creates a temporary file for the camera photo (uses the same FileProvider folder as the pet photos).
- */
 private fun createTempProductPhotoUri(context: Context): Uri {
     val photoDir = java.io.File(context.cacheDir, "pet_photos").apply {
         if (!exists()) mkdirs()

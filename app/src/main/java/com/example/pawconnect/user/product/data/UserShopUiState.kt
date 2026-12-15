@@ -3,20 +3,17 @@ package com.example.pawconnect.user.product.data
 import com.example.pawconnect.data.model.ProductCategory
 import com.example.pawconnect.user.order.data.OrderItem
 
-/**
- * Whole UI state observed by the customer's shop and cart (Module 5 - customer side).
- */
 data class UserShopUiState(
     val isLoading: Boolean = false,
     val products: List<UserPetProduct> = emptyList(),
-    val cart: Map<String, Int> = emptyMap(),          // product id -> quantity
+    val cart: Map<String, Int> = emptyMap(),
     val searchText: String = "",
     val selectedCategory: String = "All",
-    val selectedPriceSort: String = "Default",      // FR 5.3: sort listings by price
-    val selectedProductId: String? = null,          // product opened on the details page
+    val selectedPriceSort: String = "Default",
+    val selectedProductId: String? = null,
     val errorMessage: String? = null
 ) {
-    /** The product shown on the details page */
+
     val selectedProduct: UserPetProduct?
         get() = products.find { it.id == selectedProductId }
 
@@ -26,7 +23,6 @@ data class UserShopUiState(
     val priceSorts: List<String>
         get() = listOf("Default", "Price: Low to High", "Price: High to Low")
 
-    /** Products after the search box and category chip are applied, then sorted by price (FR 5.3) */
     val filteredProducts: List<UserPetProduct>
         get() = products.filter { product ->
             val matchesSearch = searchText.isBlank() ||
@@ -46,21 +42,18 @@ data class UserShopUiState(
     val cartItemCount: Int
         get() = cart.values.sum()
 
-    /** Products that are in the cart */
     val cartProducts: List<UserPetProduct>
         get() = products.filter { (cart[it.id] ?: 0) > 0 }
 
     val cartSubtotal: Double
         get() = cartProducts.sumOf { it.price * quantityInCart(it.id) }
 
-    /** FR 6.2: RM 5.00 delivery fee, free when the items cost RM 100 or more */
     val cartDeliveryFee: Double
         get() = if (cartSubtotal == 0.0 || cartSubtotal >= 100.0) 0.0 else 5.0
 
     val cartTotal: Double
         get() = cartSubtotal + cartDeliveryFee
 
-    /** The cart as order lines, passed to Checkout (Module 6) */
     val cartItems: List<OrderItem>
         get() = cartProducts.map { product ->
             OrderItem(

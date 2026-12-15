@@ -1,4 +1,3 @@
-
 package com.example.pawconnect.business.PetProduct.ui
 
 import androidx.activity.compose.BackHandler
@@ -31,35 +30,29 @@ import com.example.pawconnect.business.order.ui.BusinessOrdersUiEvent
 import com.example.pawconnect.business.PetProduct.logic.PetProductBusinessViewModel
 import com.example.pawconnect.business.PetProduct.logic.ProductValidator
 
-/**
- * ROUTE: connects the ViewModel to the screen (same pattern as BiteSavers' OrdersRoute).
- */
 @Composable
 fun PetProductBusinessRoute(
     viewModel: PetProductBusinessViewModel = viewModel(),
     ordersViewModel: BusinessOrdersViewModel = viewModel(),
     onViewOrderClick: () -> Unit = {},
-    // Tells the parent when Add / Edit opens or closes (so it can go full screen)
+
     onEditorOpenChange: (Boolean) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val ordersState by ordersViewModel.uiState.collectAsState()
     val context = LocalContext.current
 
-    // Load the latest products and orders from Supabase every time this page opens
     LaunchedEffect(Unit) {
         viewModel.onEvent(PetProductUiEvent.OnRefresh)
         ordersViewModel.onEvent(BusinessOrdersUiEvent.OnRefresh)
     }
 
-    // Unique Feature 3: phone notification when a product reaches its minimum stock level
     LaunchedEffect(uiState.lowStockProducts, uiState.isLoading) {
         if (!uiState.isLoading) {
             ShopNotificationHelper.notifyLowStock(context, uiState.lowStockProducts)
         }
     }
 
-    // Module 6: phone notification for new orders and cancelled orders
     LaunchedEffect(ordersState.orders, ordersState.isLoading) {
         if (!ordersState.isLoading) {
             ShopNotificationHelper.checkBusinessOrderUpdates(context, ordersState.orders)
@@ -78,9 +71,6 @@ fun PetProductBusinessRoute(
     )
 }
 
-/**
- * SCREEN: only draws the UI from [state] and reports what the business does through [onEvent].
- */
 @Composable
 fun PetProductBusinessScreen(
     state: PetProductUiState,
@@ -92,8 +82,6 @@ fun PetProductBusinessScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
-
-    // Add / Edit screen
     var showAddEditScreen by remember {
         mutableStateOf(false)
     }
@@ -106,8 +94,6 @@ fun PetProductBusinessScreen(
         onEditorOpenChange(showAddEditScreen)
     }
 
-    // Show success / error messages from the ViewModel
-    // (while the Add / Edit form is open, its errors are shown inside the form instead)
     LaunchedEffect(state.errorMessage, state.successMessage, showAddEditScreen) {
         if (showAddEditScreen) return@LaunchedEffect
         val message = state.errorMessage ?: state.successMessage
@@ -117,7 +103,6 @@ fun PetProductBusinessScreen(
         }
     }
 
-    // Close the Add / Edit form after Supabase saved the product
     LaunchedEffect(state.isProductSaved) {
         if (state.isProductSaved) {
             showAddEditScreen = false
@@ -126,18 +111,15 @@ fun PetProductBusinessScreen(
         }
     }
 
-    // Phone back button / gesture closes the Add / Edit form instead of leaving the app
     BackHandler(enabled = showAddEditScreen) {
         showAddEditScreen = false
         editingProduct = null
     }
 
-    // Delete confirmation
     var productPendingDelete by remember {
         mutableStateOf<BusinessProduct?>(null)
     }
 
-    // Restock
     var selectedProductId by remember {
         mutableStateOf<String?>(null)
     }
@@ -150,16 +132,11 @@ fun PetProductBusinessScreen(
         it.id == selectedProductId
     }
 
-    // -----------------------------------------
-    // ADD / EDIT PRODUCT SCREEN
-    // -----------------------------------------
-
     if (showAddEditScreen) {
 
         AddEditProductScreen(
             existingProduct = editingProduct,
 
-            // Used to stop duplicate product names (ignores the product being edited)
             otherProductNames = products
                 .filter { it.id != editingProduct?.id }
                 .map { it.name },
@@ -171,24 +148,18 @@ fun PetProductBusinessScreen(
 
             isSaving = state.isSaving,
 
-            // Error from Supabase (e.g. upload failed) shown inside the form
             saveError = state.errorMessage,
 
             onSaveProduct = { product ->
-                // New photo picked? Read it so the ViewModel can upload it to Supabase Storage
+
                 val imageBytes = product.imageUri?.let { readImageBytes(context, it) }
 
-                // ADD (id is empty) or UPDATE - the form closes when the save succeeds
                 onEvent(PetProductUiEvent.OnSaveProduct(product, imageBytes))
             }
         )
 
         return
     }
-
-    // -----------------------------------------
-    // MAIN BUSINESS SCREEN
-    // -----------------------------------------
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) }
@@ -208,10 +179,6 @@ fun PetProductBusinessScreen(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
-            // -----------------------------------------
-            // PAGE HEADING
-            // -----------------------------------------
-
             Column {
 
                 Text(
@@ -226,10 +193,6 @@ fun PetProductBusinessScreen(
                     fontSize = 14.sp
                 )
             }
-
-            // -----------------------------------------
-            // ORDERS TO SHIP (opens the Orders tab)
-            // -----------------------------------------
 
             if (state.ordersToShip > 0) {
                 Surface(
@@ -269,10 +232,6 @@ fun PetProductBusinessScreen(
                     }
                 }
             }
-
-            // -----------------------------------------
-            // LOW STOCK INFORMATION
-            // -----------------------------------------
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -315,10 +274,6 @@ fun PetProductBusinessScreen(
                 }
             }
 
-            // -----------------------------------------
-            // INVENTORY HEADING
-            // -----------------------------------------
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
 
@@ -342,8 +297,6 @@ fun PetProductBusinessScreen(
                     )
                 }
 
-                // ADD PRODUCT BUTTON
-
                 Button(
                     onClick = {
                         editingProduct = null
@@ -354,10 +307,6 @@ fun PetProductBusinessScreen(
                     Text("+ Add")
                 }
             }
-
-            // -----------------------------------------
-            // PRODUCT LISTINGS
-            // -----------------------------------------
 
             if (products.isEmpty()) {
 
@@ -370,25 +319,20 @@ fun PetProductBusinessScreen(
 
                 products.forEach { product ->
 
-                    // ALL ACTIONS ARE INSIDE THIS CARD
-
                     ProductListingCard(
                         product = product,
 
-                        // EDIT PRODUCT
                         onEditClick = {
 
                             editingProduct = product
                             showAddEditScreen = true
                         },
 
-                        // DELETE PRODUCT
                         onDeleteClick = {
 
                             productPendingDelete = product
                         },
 
-                        // RESTOCK PRODUCT
                         onRestockClick = {
 
                             selectedProductId = product.id
@@ -396,16 +340,10 @@ fun PetProductBusinessScreen(
                         }
                     )
 
-                    // IMPORTANT:
-                    // No additional Edit / Delete row here.
                 }
             }
         }
     }
-
-    // -----------------------------------------
-    // DELETE CONFIRMATION DIALOG
-    // -----------------------------------------
 
     productPendingDelete?.let { product ->
 
@@ -456,10 +394,6 @@ fun PetProductBusinessScreen(
             }
         )
     }
-
-    // -----------------------------------------
-    // RESTOCK DIALOG
-    // -----------------------------------------
 
     if (selectedProduct != null) {
 
@@ -588,11 +522,6 @@ fun PetProductBusinessScreen(
     }
 }
 
-/**
- * Reads the photo (from the camera or the gallery) so it can be uploaded.
- * Big camera photos are made smaller (max 1280 px, JPEG 80%) so the upload is fast.
- * Returns null if it cannot be read.
- */
 private fun readImageBytes(context: android.content.Context, uriString: String): ByteArray? =
     try {
         val original = context.contentResolver.openInputStream(android.net.Uri.parse(uriString))

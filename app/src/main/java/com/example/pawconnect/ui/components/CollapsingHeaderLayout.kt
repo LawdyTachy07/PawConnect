@@ -25,14 +25,13 @@ fun CollapsingHeaderLayout(
     header: @Composable () -> Unit,
     content: @Composable () -> Unit
 ) {
-    // Full height of the header, and how far it is currently pushed up (0 = fully shown)
+
     var headerHeightPx by remember { mutableFloatStateOf(0f) }
     var headerOffsetPx by remember { mutableFloatStateOf(0f) }
 
     val scrollConnection = remember {
         object : NestedScrollConnection {
 
-            // Finger moving up (available.y < 0): hide the header before the list scrolls
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (available.y >= 0f) return Offset.Zero
                 val previous = headerOffsetPx
@@ -40,7 +39,6 @@ fun CollapsingHeaderLayout(
                 return Offset(0f, headerOffsetPx - previous)
             }
 
-            // Finger moving down (available.y > 0): show the header only after the list reached its top
             override fun onPostScroll(
                 consumed: Offset,
                 available: Offset,
@@ -55,7 +53,7 @@ fun CollapsingHeaderLayout(
     }
 
     Column(modifier = modifier.nestedScroll(scrollConnection)) {
-        // Header: measured at full height, but only the visible part takes up space
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -82,7 +80,6 @@ fun CollapsingHeaderLayout(
             }
         }
 
-        // Content fills the rest of the space
         Box(
             modifier = Modifier
                 .weight(1f)

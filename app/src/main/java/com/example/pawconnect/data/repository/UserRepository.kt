@@ -9,11 +9,9 @@ import io.github.jan.supabase.postgrest.from
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Reads USER / ACCOUNT rows (same idea as BiteSavers' UserRepository). */
 class UserRepository {
     private val client = SupabaseClient.client
 
-    // The logged-in customer's USER row (full name, address)
     suspend fun fetchCurrentUser(): UserDto? = withContext(Dispatchers.IO) {
         val uid = UserSession.userId ?: return@withContext null
         try {
@@ -26,7 +24,6 @@ class UserRepository {
         }
     }
 
-    // The logged-in person's ACCOUNT row (email, phone number)
     suspend fun fetchCurrentAccount(): AccountDto? = withContext(Dispatchers.IO) {
         val accountId = UserSession.accountId ?: return@withContext null
         try {
@@ -39,7 +36,6 @@ class UserRepository {
         }
     }
 
-    // Several customers at once, e.g. the names on a business's orders
     suspend fun fetchUsersByIds(userIds: List<String>): List<UserDto> = withContext(Dispatchers.IO) {
         if (userIds.isEmpty()) return@withContext emptyList()
         try {

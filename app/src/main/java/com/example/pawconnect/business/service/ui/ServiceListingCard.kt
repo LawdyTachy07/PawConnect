@@ -44,7 +44,7 @@ fun ServiceListingCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Category Icon Box
+
                 Box(
                     modifier = Modifier
                         .size(60.dp)
@@ -66,7 +66,6 @@ fun ServiceListingCard(
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                // Title & Category Tag
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = service.name,
@@ -93,7 +92,6 @@ fun ServiceListingCard(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                // Price Tag
                 Text(
                     text = "RM %.2f".format(service.fee),
                     fontSize = 16.sp,
@@ -113,7 +111,6 @@ fun ServiceListingCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Duration & Operating Schedule badges
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -179,7 +176,6 @@ fun ServiceListingCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Edit & Remove buttons
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)

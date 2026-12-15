@@ -36,7 +36,7 @@ fun UserServiceDetailDialog(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Header Row
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -60,7 +60,6 @@ fun UserServiceDetailDialog(
                     }
                 }
 
-                // Title & Provider
                 Column {
                     Text(
                         text = service.name,
@@ -90,16 +89,14 @@ fun UserServiceDetailDialog(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                // Description
                 Text(
                     text = service.description,
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                // Pricing & Schedule Summary Cards
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // Pricing Box
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -120,7 +117,6 @@ fun UserServiceDetailDialog(
                         }
                     }
 
-                    // Duration Box
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -141,7 +137,6 @@ fun UserServiceDetailDialog(
                         }
                     }
 
-                    // Schedule Box
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

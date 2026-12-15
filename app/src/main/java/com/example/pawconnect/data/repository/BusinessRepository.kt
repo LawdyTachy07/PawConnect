@@ -9,11 +9,9 @@ import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Read-only look-ups of BUSINESS and USER rows, e.g. to show a shop name or an applicant name. */
 class BusinessRepository {
     private val client = SupabaseClient.client
 
-    // All businesses, optional type: 'Shelter', 'Pet Shop', 'Veterinary Clinic', 'Grooming Centre'
     suspend fun fetchBusinesses(businessType: String? = null): List<BusinessDto> = withContext(Dispatchers.IO) {
         try {
             client.from("businesses")
@@ -51,7 +49,6 @@ class BusinessRepository {
         }
     }
 
-    // A user's name and details (only works while logged in)
     suspend fun fetchUserById(userId: String): UserDto? = withContext(Dispatchers.IO) {
         try {
             client.from("users")

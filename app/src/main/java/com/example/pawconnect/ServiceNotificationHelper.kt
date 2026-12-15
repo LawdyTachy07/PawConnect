@@ -15,23 +15,12 @@ import com.example.pawconnect.data.remote.UserSession
 import com.example.pawconnect.user.service.data.ServiceAppointmentStatus
 import com.example.pawconnect.user.service.data.UserServiceAppointment
 
-/**
- * Phone notifications for Module 7 (Service Listing) and Module 8 (Appointment Booking).
- * Same style as ShopNotificationHelper (Member 3).
- *
- *  USER     - every status change made by the provider or the system (FR 8.3),
- *             incl. bookings cancelled because the service schedule changed (FR 7.4)
- *  BUSINESS - new bookings, bookings the customer rescheduled or cancelled
- *
- * The app remembers what it already announced (per account), so each event is shown only once.
- */
 object ServiceNotificationHelper {
     private const val CHANNEL_ID = "pawconnect_service_appointments"
     private const val CHANNEL_NAME = "Pet-Care Appointments"
     private const val PREFS = "pawconnect_service_notifications"
     private const val PAW_BLUE = 0xFF3A7CB8.toInt()
 
-    /** Called whenever the user's appointments are loaded. */
     fun checkUserAppointmentUpdates(context: Context, appointments: List<UserServiceAppointment>) {
         val firstTime = !hasHistory(context, "user")
         appointments.forEach { appt ->
@@ -47,9 +36,9 @@ object ServiceNotificationHelper {
                     ServiceAppointmentStatus.CANCELLED -> when (appt.cancelledBy) {
                         "Business" -> "The provider cancelled your booking #${appt.appointmentId} for $where."
                         "System" -> "Booking #${appt.appointmentId} for $where was cancelled because the provider did not confirm it in time."
-                        else -> null // the user cancelled it themselves
+                        else -> null
                     }
-                    ServiceAppointmentStatus.PENDING -> null // the user rescheduled it themselves
+                    ServiceAppointmentStatus.PENDING -> null
                 }
                 if (message != null) {
                     show(context, 9000 + idNumber(appt.appointmentId), "Appointment ${appt.statusDescription}", message)
@@ -60,7 +49,6 @@ object ServiceNotificationHelper {
         markHistory(context, "user")
     }
 
-    /** Called whenever the business's appointments are loaded. */
     fun checkBusinessAppointmentUpdates(context: Context, appointments: List<UserServiceAppointment>) {
         val firstTime = !hasHistory(context, "business")
         appointments.forEach { appt ->
@@ -87,8 +75,6 @@ object ServiceNotificationHelper {
         }
         markHistory(context, "business")
     }
-
-    // ---------------- shared ----------------
 
     private fun show(context: Context, notificationId: Int, title: String, message: String) {
         createNotificationChannel(context)
@@ -136,7 +122,6 @@ object ServiceNotificationHelper {
         }
     }
 
-    // Remembers "STATUS|date time" per appointment and account, e.g. "AP0012" -> "CONFIRMED|2026-12-08 10:00"
     private fun snapshot(appt: UserServiceAppointment) = "${appt.status.name}|${appt.appointmentDate} ${appt.startTime}"
     private fun key(role: String, id: String) = "appt_${role}_${UserSession.accountId}_$id"
     private fun historyKey(role: String) = "history_${role}_${UserSession.accountId}"
@@ -149,7 +134,6 @@ object ServiceNotificationHelper {
             .putString(key(role, appt.appointmentId), snapshot(appt)).apply()
     }
 
-    // The first time an account opens its bookings, everything is just remembered (no flood of old alerts)
     private fun hasHistory(context: Context, role: String): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(historyKey(role), false)
 
@@ -157,6 +141,5 @@ object ServiceNotificationHelper {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(historyKey(role), true).apply()
     }
 
-    /** "AP0012" -> 12, gives every booking its own notification */
     private fun idNumber(id: String): Int = id.filter { it.isDigit() }.toIntOrNull() ?: (id.hashCode() and 0xFFF)
 }

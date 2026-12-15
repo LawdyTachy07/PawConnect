@@ -9,13 +9,6 @@ import com.example.pawconnect.user.order.data.UserOrder
 import java.text.SimpleDateFormat
 import java.util.Locale
 
-/**
- * Supabase ORDER row + its ORDER_ITEM rows -> one order card.
- *
- * @param items        the order's items (a business only gets the items of its own products)
- * @param productNames product_id -> product name, to show names instead of IDs
- * @param customer     the customer's USER row, used when the order has no delivery details
- */
 fun OrderDto.toUserOrder(
     items: List<OrderItemDto>,
     productNames: Map<String, String>,
@@ -36,7 +29,7 @@ fun OrderDto.toUserOrder(
         customerPhone = recipientPhone ?: "-",
         deliveryAddress = deliveryAddress ?: customer?.address ?: "-",
         items = orderItems,
-        // Sum of the items shown (for a business: only its own products)
+
         subtotal = orderItems.sumOf { it.price * it.quantity },
         deliveryFee = deliveryFee ?: 0.0,
         orderDate = formatOrderDate(createdAt),
@@ -44,7 +37,6 @@ fun OrderDto.toUserOrder(
     )
 }
 
-/** Database status -> status shown in the app ('Pending' is shown as Processing). */
 fun toOrderStatus(status: String?): OrderStatus = when (status?.lowercase()) {
     "shipped" -> OrderStatus.SHIPPED
     "completed" -> OrderStatus.COMPLETED
@@ -52,7 +44,6 @@ fun toOrderStatus(status: String?): OrderStatus = when (status?.lowercase()) {
     else -> OrderStatus.PROCESSING
 }
 
-/** "2026-12-02T03:15:00+00:00" -> "02 Dec 2026" */
 fun formatOrderDate(createdAt: String?): String {
     val datePart = createdAt?.take(10) ?: return "Today"
     return try {

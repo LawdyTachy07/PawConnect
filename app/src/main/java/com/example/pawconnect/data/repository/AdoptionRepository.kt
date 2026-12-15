@@ -14,11 +14,9 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-/** ADOPTION_APPLICATION table - users apply, the pet's business approves or rejects. */
 class AdoptionRepository {
     private val client = SupabaseClient.client
 
-    // Fails with "This pet is no longer available for adoption." if the pet is not Available
     suspend fun submitApplication(application: AdoptionApplicationDto): Result<AdoptionApplicationDto> =
         withContext(Dispatchers.IO) {
             try {
@@ -32,7 +30,6 @@ class AdoptionRepository {
             }
         }
 
-    // Applications of the logged-in user
     suspend fun fetchMyApplications(): List<AdoptionApplicationDto> = withContext(Dispatchers.IO) {
         val uid = UserSession.userId ?: return@withContext emptyList()
         try {
@@ -62,7 +59,6 @@ class AdoptionRepository {
         }
     }
 
-    // Applications for all pets of the logged-in business
     suspend fun fetchBusinessApplications(businessId: String? = UserSession.businessId): List<AdoptionApplicationDto> =
         withContext(Dispatchers.IO) {
             if (businessId == null) return@withContext emptyList()
@@ -85,7 +81,6 @@ class AdoptionRepository {
             }
         }
 
-    // Business approves or rejects. When approved, the pet is marked 'Adopted' too.
     suspend fun reviewApplication(
         application: AdoptionApplicationDto,
         approve: Boolean,

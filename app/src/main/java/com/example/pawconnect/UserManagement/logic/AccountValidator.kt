@@ -5,12 +5,12 @@ import java.util.Calendar
 import java.util.Locale
 
 data class PasswordRuleStatus(
-    val lengthValid: Boolean,      // 8 - 15 chars
-    val noSpaces: Boolean,         // No whitespace
-    val hasUppercase: Boolean,     // A-Z
-    val hasLowercase: Boolean,     // a-z
-    val hasDigit: Boolean,         // 0-9
-    val hasSpecial: Boolean        // !@#$%^&* etc.
+    val lengthValid: Boolean,
+    val noSpaces: Boolean,
+    val hasUppercase: Boolean,
+    val hasLowercase: Boolean,
+    val hasDigit: Boolean,
+    val hasSpecial: Boolean
 ) {
     val isAllValid: Boolean
         get() = lengthValid && noSpaces && hasUppercase && hasLowercase && hasDigit && hasSpecial
@@ -20,7 +20,6 @@ object AccountValidator {
 
     val BUSINESS_TYPES = listOf("Shelter", "Pet Shop", "Veterinary Clinic", "Grooming Centre")
 
-    // 严格校验邮箱格式：顶级域名（如 .com / .my / .edu.my）只能是纯字母，彻底拦截 .com8i
     private val emailFormat = Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
     private val phoneFormat = Regex("^\\+?[0-9]+$")
     private val nameFormat = Regex("^[A-Za-z .'-]+$")
@@ -29,7 +28,6 @@ object AccountValidator {
 
     fun cleanPhone(phone: String): String = phone.trim().replace(" ", "").replace("-", "")
 
-    /** Normalizes Malaysian phone variants (e.g. 0123456789 / +60123456789 / 60123456789) for uniqueness checks. */
     fun phoneVariants(phone: String): List<String> {
         val cleaned = cleanPhone(phone)
         val digits = cleaned.removePrefix("+")

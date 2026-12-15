@@ -36,30 +36,19 @@ import com.example.pawconnect.ui.theme.PawConnectColors
 import com.example.pawconnect.user.adopt.data.AdoptionApplication
 import com.example.pawconnect.user.adopt.data.Pet
 
-/**
- * The three listing types a Business can manage.
- * PETS     -> Module 3 (Member 2) Pet Listing Management
- * PRODUCTS -> Module 5 (Member 3) Product Listing Management
- * SERVICES -> Module 7 (Member 4) Service Listing Management
- */
 enum class ListingSection(val label: String) {
     PETS("Pets"),
     PRODUCTS("Products"),
     SERVICES("Services")
 }
 
-/**
- * Business "Listings" tab.
- * Shows a header, a section-aware notification bell and a segmented selector
- * (Pets / Products / Services). Each option opens that member's own screen.
- */
 @Composable
 fun BusinessListingsHubScreen(
     modifier: Modifier = Modifier,
     businessListingsViewModel: BusinessListingsViewModel = viewModel(),
     productViewModel: PetProductBusinessViewModel = viewModel(),
     onViewOrderClick: () -> Unit = {},
-    /** Called with true when an Add / Edit form opens, false when it closes. */
+
     onEditorOpenChange: (Boolean) -> Unit = {}
 ) {
     var selectedSection by rememberSaveable { mutableStateOf(ListingSection.PETS) }
@@ -67,30 +56,25 @@ fun BusinessListingsHubScreen(
     var showAdoptionAlerts by remember { mutableStateOf(false) }
     var petsSubTab by rememberSaveable { mutableIntStateOf(0) }
 
-    // Is an Add / Edit form open in the Pets or Products section?
     var editorOpen by remember { mutableStateOf(false) }
     val reportEditorOpen = { isOpen: Boolean ->
         editorOpen = isOpen
         onEditorOpenChange(isOpen)
     }
 
-    // Make sure the app bars come back if this screen is closed while a form is open
     DisposableEffect(Unit) {
         onDispose { onEditorOpenChange(false) }
     }
 
-    // Low-Stock Notification state (Member 3)
     val productState by productViewModel.uiState.collectAsState()
     val lowStockProducts = productState.lowStockProducts
 
-    // Adoption Applications state (Member 2)
     val petApplications by businessListingsViewModel.incomingApplications.collectAsState()
     val petListings by businessListingsViewModel.petListings.collectAsState()
     val pendingApplications = remember(petApplications) {
         petApplications.filter { it.status == "Pending" }
     }
 
-    // Section-aware alert count for notification bell
     val alertCount = if (selectedSection == ListingSection.PETS) {
         pendingApplications.size
     } else {
@@ -104,7 +88,7 @@ fun BusinessListingsHubScreen(
         header = {
             if (!editorOpen) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    // ---------------- Header ----------------
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -138,7 +122,6 @@ fun BusinessListingsHubScreen(
                         )
                     }
 
-                    // ---------------- Pets / Products / Services ----------------
                     ListingSectionSelector(
                         selected = selectedSection,
                         onSelected = { selectedSection = it },
@@ -150,7 +133,7 @@ fun BusinessListingsHubScreen(
             }
         }
     ) {
-        // ---------------- Selected module screen ----------------
+
         when (selectedSection) {
             ListingSection.PETS -> BusinessListingsScreen(
                 viewModel = businessListingsViewModel,
@@ -170,7 +153,6 @@ fun BusinessListingsHubScreen(
         }
     }
 
-    // Dialog for Teammate Product Low-Stock Alerts
     if (showLowStockAlerts) {
         LowStockAlertsDialog(
             lowStockProducts = lowStockProducts,
@@ -182,7 +164,6 @@ fun BusinessListingsHubScreen(
         )
     }
 
-    // Dialog for Member 2 Adoption Requests Alerts
     if (showAdoptionAlerts) {
         AdoptionAlertsDialog(
             pendingApplications = pendingApplications,

@@ -20,7 +20,6 @@ fun ServiceDto.toBusinessService(): BusinessService = BusinessService(
     imageUrl = imageUrl
 )
 
-// isActive stays null, so editing a service never changes whether it is active
 fun BusinessService.toServiceDto(businessId: String, uploadedImageUrl: String? = null): ServiceDto = ServiceDto(
     serviceId = id.ifBlank { null },
     businessId = businessId,

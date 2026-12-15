@@ -34,9 +34,6 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/**
- * ROUTE: connects BusinessOverviewViewModel to the screen.
- */
 @Composable
 fun BusinessOverviewRoute(
     modifier: Modifier = Modifier,
@@ -46,7 +43,6 @@ fun BusinessOverviewRoute(
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
-    // Fresh numbers every time the Overview tab opens
     LaunchedEffect(Unit) {
         viewModel.onEvent(BusinessOverviewUiEvent.OnRefresh)
     }
@@ -64,9 +60,6 @@ fun BusinessOverviewRoute(
     )
 }
 
-/**
- * SCREEN: the business dashboard. Only draws [state] and reports taps through [onEvent].
- */
 @Composable
 fun BusinessOverviewScreen(
     state: BusinessOverviewUiState,
@@ -90,7 +83,7 @@ fun BusinessOverviewScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // ---------------- HEADER ----------------
+
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(greeting(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
@@ -116,7 +109,6 @@ fun BusinessOverviewScreen(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
-            // ---------------- SHOP (Module 5 & 6) ----------------
             SectionTitle("Shop")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard(
@@ -159,7 +151,6 @@ fun BusinessOverviewScreen(
                 )
             }
 
-            // ---------------- ADOPTION & SERVICES ----------------
             SectionTitle("Adoption & Services")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard(
@@ -200,7 +191,6 @@ fun BusinessOverviewScreen(
                 )
             }
 
-            // ---------------- NEEDS ATTENTION: LOW STOCK ----------------
             if (state.lowStockProducts.isNotEmpty()) {
                 SectionTitle("Low stock - restock soon", actionText = "Manage", onAction = { onEvent(BusinessOverviewUiEvent.OnOpenListings) })
                 Card(shape = RoundedCornerShape(16.dp)) {
@@ -228,7 +218,6 @@ fun BusinessOverviewScreen(
                 }
             }
 
-            // ---------------- RECENT ORDERS ----------------
             SectionTitle("Recent orders", actionText = "View all", onAction = { onEvent(BusinessOverviewUiEvent.OnOpenOrders) })
             Card(shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -290,7 +279,6 @@ private fun SectionTitle(title: String, actionText: String? = null, onAction: ()
     }
 }
 
-/** One number tile, e.g. "Orders to ship: 2". Tappable when [onClick] is given. */
 @Composable
 private fun StatCard(
     title: String,

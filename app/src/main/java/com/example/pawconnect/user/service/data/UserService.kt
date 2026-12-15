@@ -11,8 +11,8 @@ data class UserService(
     val fee: Double,
     val capacity: Int = 1,
     val availableDays: List<String> = emptyList(),
-    val startTime: String = "09:00", // HH:MM
-    val endTime: String = "18:00", // HH:MM
+    val startTime: String = "09:00",
+    val endTime: String = "18:00",
     val imageUrl: String? = null
 ) {
     val formattedDuration: String
@@ -42,11 +42,11 @@ data class UserServiceUiState(
     val myAppointments: List<UserServiceAppointment> = emptyList(),
     val isSubmittingBooking: Boolean = false,
     val bookingError: String? = null,
-    val bookingConfirmation: UserServiceAppointment? = null, // FR 8.2 - shown with its reference number
+    val bookingConfirmation: UserServiceAppointment? = null,
     val errorMessage: String? = null,
     val successMessage: String? = null
 ) {
-    // Same values as services.category in the database (Data Dictionary Table 3.10)
+
     val categories: List<String> = listOf("All", "Grooming", "Veterinary", "Boarding", "Training", "Others")
     val sortOptions: List<String> = listOf("Default", "Price: Low to High", "Price: High to Low", "Duration: Shortest First")
 
@@ -72,7 +72,6 @@ data class UserServiceUiState(
             }
         }
 
-    // FR 8.4
     fun upcomingAppointments(nowKey: String = MalaysiaTime.nowKey()): List<UserServiceAppointment> =
         myAppointments.filter { it.isUpcoming(nowKey) }
             .sortedWith(compareBy({ it.appointmentDate }, { it.startTime }))

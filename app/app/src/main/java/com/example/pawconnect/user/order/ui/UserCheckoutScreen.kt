@@ -25,9 +25,6 @@ import com.example.pawconnect.user.order.data.CheckoutUiState
 import com.example.pawconnect.user.order.data.OrderItem
 import com.example.pawconnect.user.order.logic.CheckoutViewModel
 
-/**
- * ROUTE: connects CheckoutViewModel to the screen (same pattern as BiteSavers' checkout).
- */
 @Composable
 fun CheckoutRoute(
     cartItems: List<OrderItem>,
@@ -38,15 +35,13 @@ fun CheckoutRoute(
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
 
-    // Start a fresh checkout with the items in the cart
     LaunchedEffect(Unit) {
         viewModel.loadCheckout(cartItems)
     }
 
-    // Order saved in Supabase -> go to My Orders
     LaunchedEffect(uiState.isOrderPlaced) {
         if (uiState.isOrderPlaced) {
-            // Phone notification: "Order Placed"
+
             ShopNotificationHelper.showOrderPlaced(context, uiState.placedOrderId.orEmpty(), uiState.placedTotal ?: uiState.total)
             viewModel.onEvent(CheckoutUiEvent.OnOrderPlacedHandled)
             onOrderPlaced(uiState.placedOrderId.orEmpty())
@@ -64,9 +59,6 @@ fun CheckoutRoute(
     )
 }
 
-/**
- * SCREEN: only draws [state] and reports what the customer does through [onEvent].
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UserCheckoutScreen(
@@ -115,7 +107,6 @@ fun UserCheckoutScreen(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
-            // Delivery Details Card
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -177,7 +168,6 @@ fun UserCheckoutScreen(
                 }
             }
 
-            // Order Summary Card
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -215,7 +205,7 @@ fun UserCheckoutScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                // FIXED: Added multiplication operator (*)
+
                                 text = "RM %.2f".format(item.price * item.quantity),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
@@ -226,7 +216,6 @@ fun UserCheckoutScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
 
-                    // FR 6.2: items subtotal + delivery fee = total
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -263,7 +252,6 @@ fun UserCheckoutScreen(
                         )
                     }
 
-                    // Platform fee advisory box compatible with light/dark themes
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -289,7 +277,7 @@ fun UserCheckoutScreen(
             }
 
             Button(
-                // Validation + saving happen in CheckoutViewModel
+
                 onClick = { onEvent(CheckoutUiEvent.OnConfirmOrderClicked) },
                 enabled = !state.isLoading,
                 modifier = Modifier

@@ -25,9 +25,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/**
- * ViewModel for Business Pet Listing Management and Adoption Application Review connected to Supabase.
- */
 class BusinessListingsViewModel(
     private val petRepository: PetRepository = PetRepository(),
     private val adoptionRepository: AdoptionRepository = AdoptionRepository(),

@@ -1,6 +1,5 @@
 package com.example.pawconnect.user.service.data
 
-/** Allowed values of appointments.appointment_status (Data Dictionary Table 3.11). */
 enum class ServiceAppointmentStatus(val label: String) {
     PENDING("Pending"),
     CONFIRMED("Confirmed"),
@@ -20,16 +19,16 @@ data class UserServiceAppointment(
     val serviceId: String,
     val serviceName: String,
     val providerName: String = "",
-    val customerName: String = "", // shown to the business (FR 8.3)
+    val customerName: String = "",
     val category: String,
-    val appointmentDate: String, // YYYY-MM-DD
-    val startTime: String, // HH:MM
-    val endTime: String = "", // HH:MM
+    val appointmentDate: String,
+    val startTime: String,
+    val endTime: String = "",
     val petName: String = "",
-    val fee: Double, // booked_price - the price at the time of booking (FR 8.2)
+    val fee: Double,
     val remarks: String = "",
     val status: ServiceAppointmentStatus = ServiceAppointmentStatus.PENDING,
-    val cancelledBy: String? = null // 'User', 'Business' or 'System'
+    val cancelledBy: String? = null
 ) {
     val formattedTimeRange: String
         get() = if (endTime.isNotBlank()) "$startTime - $endTime" else startTime
@@ -40,22 +39,17 @@ data class UserServiceAppointment(
     private val isOpenStatus: Boolean
         get() = status == ServiceAppointmentStatus.PENDING || status == ServiceAppointmentStatus.CONFIRMED
 
-    /** Not started yet (Malaysia time) */
     fun hasStarted(nowKey: String = MalaysiaTime.nowKey()): Boolean = nowKey >= startKey
     fun hasEnded(nowKey: String = MalaysiaTime.nowKey()): Boolean = nowKey >= endKey
 
-    /** FR 8.4 - Upcoming = Pending/Confirmed and not finished yet; everything else is Past */
     fun isUpcoming(nowKey: String = MalaysiaTime.nowKey()): Boolean = isOpenStatus && !hasEnded(nowKey)
 
-    /** FR 8.5 / 8.6 - only Pending or Confirmed, before the start time */
     fun canCancel(nowKey: String = MalaysiaTime.nowKey()): Boolean = isOpenStatus && !hasStarted(nowKey)
     fun canReschedule(nowKey: String = MalaysiaTime.nowKey()): Boolean = canCancel(nowKey)
 
-    /** FR 8.3 - Business confirms or rejects Pending bookings before they start */
     fun canConfirmOrReject(nowKey: String = MalaysiaTime.nowKey()): Boolean =
         status == ServiceAppointmentStatus.PENDING && !hasStarted(nowKey)
 
-    /** FR 8.7 */
     fun canMarkCompleted(nowKey: String = MalaysiaTime.nowKey()): Boolean =
         status == ServiceAppointmentStatus.CONFIRMED && hasEnded(nowKey)
     fun canMarkNoShow(nowKey: String = MalaysiaTime.nowKey()): Boolean =

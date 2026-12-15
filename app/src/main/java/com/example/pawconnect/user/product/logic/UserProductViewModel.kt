@@ -22,14 +22,12 @@ class UserProductViewModel(
     private val _uiState = MutableStateFlow(UserShopUiState(isLoading = true))
     val uiState: StateFlow<UserShopUiState> = _uiState.asStateFlow()
 
-    // The cart belongs to one customer - it is emptied if someone else logs in
     private var cartOwnerId: String? = UserSession.userId
 
     init {
         loadProducts()
     }
 
-    // THE SWITCHBOARD
     fun onEvent(event: UserShopUiEvent) {
         when (event) {
             is UserShopUiEvent.OnRefresh -> loadProducts()
@@ -43,12 +41,11 @@ class UserProductViewModel(
             is UserShopUiEvent.OnPriceSortSelected -> _uiState.update { it.copy(selectedPriceSort = event.sort) }
             is UserShopUiEvent.OnCartClicked,
             is UserShopUiEvent.OnProfileClicked -> {
-                // Navigation is handled by UserShopRoute
+
             }
         }
     }
 
-    //all products from Supabase (the same rows the businesses manage)
     private fun loadProducts() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
@@ -58,14 +55,13 @@ class UserProductViewModel(
                 _uiState.update { it.copy(cart = emptyMap()) }
             }
 
-            // Shop names, so the details page can show who sells each product
             val shopNames = businessRepository.fetchBusinesses()
                 .associate { it.businessId.orEmpty() to it.businessName }
             val products = productRepository.fetchProducts()
                 .map { it.toUserPetProduct(shopNames[it.businessId].orEmpty()) }
 
             _uiState.update { state ->
-                // Keep the cart valid: drop deleted / sold-out products, and never more than the stock
+
                 val stockById = products.associate { it.id to it.stockQuantity }
                 val checkedCart = state.cart
                     .mapValues { (productId, quantity) -> minOf(quantity, stockById[productId] ?: 0) }

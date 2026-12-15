@@ -2,10 +2,6 @@ package com.example.pawconnect.business.order.data
 
 import com.example.pawconnect.user.order.data.UserOrder
 
-/**
- * Whole UI state observed by BusinessOrdersScreen (Module 6 - business side).
- * Each order only contains this business's own products.
- */
 data class BusinessOrdersUiState(
     val isLoading: Boolean = false,
     val orders: List<UserOrder> = emptyList(),

@@ -66,10 +66,6 @@ private data class WalletTransactionRow(
     @SerialName("timestamp_text") val timestampText: String
 )
 
-/**
- * Shared wallet state holder synced per logged-in account in Supabase,
- * while keeping synchronous balance/deduct/refund APIs for Shop & Service modules.
- */
 object WalletManager {
     private const val TAG = "WalletManager"
     private const val INITIAL_BALANCE = 0.00
@@ -89,13 +85,11 @@ object WalletManager {
         transactions.clear()
     }
 
-    /** Called on logout so the next account never sees the previous user's wallet. */
     fun reset() {
         loadedAccountId = null
         resetLocalState()
     }
 
-    /** Loads this logged-in account's balance & history from Supabase (creates initial RM 0.00 row if new). */
     suspend fun syncWithSupabase(force: Boolean = false) {
         val accountId = UserSession.accountId
         if (accountId.isNullOrBlank()) {
@@ -119,7 +113,6 @@ object WalletManager {
                     }
                     .decodeList<WalletTransactionRow>()
 
-                // Automatically strip the legacy RM 250 welcome credit from old accounts
                 val legacyWelcomeRows = txnRows.filter {
                     it.txnId == "TXN-1001" || it.title.equals("Initial Welcome Credit", ignoreCase = true)
                 }
@@ -163,7 +156,7 @@ object WalletManager {
                 )
                 loadedAccountId = accountId
             } else {
-                // First time this account uses wallet: initialize RM 0.00 in Supabase
+
                 db.from("user_wallets").upsert(
                     UserWalletRow(accountId = accountId, balance = INITIAL_BALANCE)
                 )
@@ -277,7 +270,7 @@ private enum class TopUpMethod(val title: String, val subtitle: String, val icon
 fun WalletScreen(
     onBack: () -> Unit
 ) {
-    // Load the current logged-in user's wallet from Supabase whenever WalletScreen opens
+
     LaunchedEffect(UserSession.accountId) {
         WalletManager.syncWithSupabase()
     }
@@ -285,12 +278,10 @@ fun WalletScreen(
     var selectedMethod by remember { mutableStateOf(TopUpMethod.EWALLET) }
     var amountInput by remember { mutableStateOf("50") }
 
-    // E-Wallet fields
     val ewalletProviders = listOf("Touch 'n Go eWallet", "GrabPay", "Boost", "ShopeePay")
     var selectedProvider by remember { mutableStateOf(ewalletProviders.first()) }
     var ewalletPhone by remember { mutableStateOf("") }
 
-    // Credit / Debit Card fields
     var cardHolder by remember { mutableStateOf("") }
     var cardNumber by remember { mutableStateOf("") }
     var cardExpiry by remember { mutableStateOf("") }
@@ -308,7 +299,7 @@ fun WalletScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Top Bar
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -328,7 +319,6 @@ fun WalletScreen(
             )
         }
 
-        // Balance Card
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -356,7 +346,6 @@ fun WalletScreen(
             }
         }
 
-        // Top Up Form Card
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -480,7 +469,6 @@ fun WalletScreen(
                     }
                 }
 
-                // Dynamic Method Form
                 if (selectedMethod == TopUpMethod.EWALLET) {
                     Text(
                         text = "Select E-Wallet Provider",
@@ -686,7 +674,6 @@ fun WalletScreen(
             }
         }
 
-        // Transaction History Card
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),

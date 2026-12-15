@@ -1,9 +1,5 @@
 package com.example.pawconnect.business.service.logic
 
-/**
- * Validation rules for Module 7 (Service Listing Management), FR 7.2 and Data Dictionary Table 3.10.
- * The database enforces the same limits, so a bad value can never be saved.
- */
 object ServiceValidator {
 
     const val MIN_NAME_LENGTH = 2
@@ -16,7 +12,6 @@ object ServiceValidator {
     const val MIN_CAPACITY = 1
     const val MAX_CAPACITY = 20
 
-    // Same values as the database check on services.category
     val CATEGORIES = listOf("Grooming", "Veterinary", "Boarding", "Training", "Others")
 
     private val priceFormat = Regex("""^\d+(\.\d{1,2})?$""")
@@ -50,7 +45,6 @@ object ServiceValidator {
         }
     }
 
-    // FR 7.2 - price greater than RM 0.00
     fun validateFee(feeText: String): String? {
         val trimmed = feeText.trim()
         val value = trimmed.toDoubleOrNull()
@@ -64,7 +58,6 @@ object ServiceValidator {
         }
     }
 
-    // FR 7.2 - duration 5-480 minutes
     fun validateDuration(durationText: String): String? {
         val trimmed = durationText.trim()
         val value = trimmed.toIntOrNull()
@@ -77,7 +70,6 @@ object ServiceValidator {
         }
     }
 
-    // FR 7.2 - capacity 1-20
     fun validateCapacity(capacityText: String): String? {
         val trimmed = capacityText.trim()
         val value = trimmed.toIntOrNull()
@@ -90,11 +82,9 @@ object ServiceValidator {
         }
     }
 
-    // FR 7.2 - at least one available day
     fun validateDays(days: List<String>): String? =
         if (days.isEmpty()) "Please select at least one available day." else null
 
-    // FR 7.2 - closing time leaves room for at least one full booking after opening time
     fun validateTimeRange(startTime: String, endTime: String, durationText: String): String? {
         if (!timeFormat.matches(startTime) || !timeFormat.matches(endTime)) {
             return "Opening and closing times are required (HH:MM)."

@@ -44,14 +44,13 @@ class BusinessOverviewViewModel(
         loadOverview()
     }
 
-    // THE SWITCHBOARD
     fun onEvent(event: BusinessOverviewUiEvent) {
         when (event) {
             is BusinessOverviewUiEvent.OnRefresh -> loadOverview()
             is BusinessOverviewUiEvent.OnDismissError -> _uiState.update { it.copy(errorMessage = null) }
             is BusinessOverviewUiEvent.OnOpenListings,
             is BusinessOverviewUiEvent.OnOpenOrders -> {
-                // Navigation is handled by BusinessOverviewRoute
+
             }
         }
     }
@@ -67,7 +66,7 @@ class BusinessOverviewViewModel(
             _uiState.update { it.copy(isLoading = true) }
 
             try {
-                // 1. Load everything at the same time (faster than one by one)
+
                 val businessJob = async { businessRepository.fetchBusinessById(businessId) }
                 val productsJob = async { productRepository.fetchMyProducts() }
                 val ordersJob = async { orderRepository.fetchBusinessOrders() }
@@ -84,7 +83,6 @@ class BusinessOverviewViewModel(
                 val appointments = appointmentsJob.await()
                 val complaints = complaintsJob.await()
 
-                // 2. Order cards (only this business's items) for sales + recent orders
                 val items = orderRepository.fetchOrderItems(orders.mapNotNull { it.orderId })
                 val productNames = products.associate { it.id to it.name }
                 val customers = userRepository.fetchUsersByIds(orders.map { it.userId }).associateBy { it.userId }
@@ -96,7 +94,6 @@ class BusinessOverviewViewModel(
                     )
                 }
 
-                // 3. Work out the dashboard numbers
                 val thisMonth = SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
                 val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 

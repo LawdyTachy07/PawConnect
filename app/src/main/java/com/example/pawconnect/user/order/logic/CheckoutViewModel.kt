@@ -23,16 +23,12 @@ class CheckoutViewModel(
     private val _uiState = MutableStateFlow(CheckoutUiState())
     val uiState: StateFlow<CheckoutUiState> = _uiState.asStateFlow()
 
-    /**
-     * Called when the checkout page opens (like BiteSavers' loadOffer).
-     * Starts a fresh checkout and fills the delivery details from the customer's profile.
-     */
     fun loadCheckout(cartItems: List<OrderItem>) {
         _uiState.value = CheckoutUiState(cartItems = cartItems, isLoading = true)
 
         viewModelScope.launch {
-            val user = userRepository.fetchCurrentUser()        // full name + address
-            val account = userRepository.fetchCurrentAccount()  // phone number
+            val user = userRepository.fetchCurrentUser()
+            val account = userRepository.fetchCurrentAccount()
 
             _uiState.update {
                 it.copy(
@@ -45,7 +41,6 @@ class CheckoutViewModel(
         }
     }
 
-    // THE SWITCHBOARD
     fun onEvent(event: CheckoutUiEvent) {
         when (event) {
             is CheckoutUiEvent.OnNameChange -> _uiState.update {
@@ -72,7 +67,7 @@ class CheckoutViewModel(
             is CheckoutUiEvent.OnConfirmOrderClicked -> placeOrder()
             is CheckoutUiEvent.OnOrderPlacedHandled -> _uiState.update { it.copy(isOrderPlaced = false) }
             is CheckoutUiEvent.OnNavigateBack -> {
-                // Navigation is handled by CheckoutRoute
+
             }
         }
     }
@@ -81,7 +76,6 @@ class CheckoutViewModel(
         val state = _uiState.value
         if (state.isLoading) return
 
-        // 1. Validate before sending anything to Supabase
         val nameError = CheckoutValidator.validateName(state.customerName)
         val phoneError = CheckoutValidator.validatePhone(state.customerPhone)
         val addressError = CheckoutValidator.validateAddress(state.deliveryAddress)
@@ -100,7 +94,6 @@ class CheckoutViewModel(
             }
         }
 
-        // 2. Check wallet balance, create ORDER rows in Supabase, then deduct wallet & log transaction
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
 
@@ -139,7 +132,7 @@ class CheckoutViewModel(
                     )
                 }
             } else {
-                // e.g. "Only 2 unit(s) of this product are in stock."
+
                 _uiState.update {
                     it.copy(isLoading = false, errorMessage = result.exceptionOrNull()?.message)
                 }

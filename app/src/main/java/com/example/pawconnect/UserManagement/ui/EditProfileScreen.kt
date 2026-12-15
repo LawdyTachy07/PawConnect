@@ -301,7 +301,6 @@ fun EditProfileScreen(
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = PawConnectColors.Border)
 
-                // Delete Account (Module 1 CRUD - Delete)
                 OutlinedButton(
                     onClick = { showDeleteDialog = true },
                     enabled = !uiState.isLoading,

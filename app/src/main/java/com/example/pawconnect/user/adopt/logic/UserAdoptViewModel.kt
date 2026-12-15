@@ -23,9 +23,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/**
- * ViewModel managing state and business logic for the Pet Adoption module connected to live Supabase tables.
- */
 class UserAdoptViewModel(
     private val petRepository: PetRepository = PetRepository(),
     private val adoptionRepository: AdoptionRepository = AdoptionRepository(),

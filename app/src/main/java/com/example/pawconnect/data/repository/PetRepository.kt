@@ -10,11 +10,9 @@ import io.github.jan.supabase.storage.storage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** PET table - pet listings added by shelters / businesses. */
 class PetRepository {
     private val client = SupabaseClient.client
 
-    // Pets that can be adopted, optional animal type / size filter
     suspend fun fetchAvailablePets(animalType: String? = null, size: String? = null): List<PetDto> =
         withContext(Dispatchers.IO) {
             try {
@@ -59,7 +57,6 @@ class PetRepository {
         }
     }
 
-    // All pets of the logged-in business (any status)
     suspend fun fetchMyPets(businessId: String? = UserSession.businessId): List<PetDto> =
         withContext(Dispatchers.IO) {
             if (businessId == null) return@withContext emptyList()
@@ -76,7 +73,6 @@ class PetRepository {
             }
         }
 
-    // Leave petId null - the database creates P####
     suspend fun addPet(pet: PetDto): Result<PetDto> = withContext(Dispatchers.IO) {
         try {
             Result.success(client.from("pets").insert(pet) { select() }.decodeSingle<PetDto>())
@@ -103,7 +99,6 @@ class PetRepository {
         }
     }
 
-    // 'Available', 'Pending' or 'Adopted'
     suspend fun updateAdoptionStatus(petId: String, status: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             client.from("pets")

@@ -27,12 +27,6 @@ import com.example.pawconnect.user.service.data.UserServiceAppointment
 private const val MAX_PET_NAME = 50
 private const val MAX_REMARKS = 255
 
-/**
- * FR 8.1 - book a service: a date on one of its available days, a slot from the open slots,
- * the pet's name and care notes.
- * FR 8.5 - when [rescheduling] is given, the same dialog moves that booking to another open slot.
- * The slots come from the database (Smart Appointment Scheduling), which checks the slot again on save (FR 8.8).
- */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BookServiceDialog(
@@ -62,7 +56,6 @@ fun BookServiceDialog(
     var notes by remember { mutableStateOf("") }
     var petNameError by remember { mutableStateOf<String?>(null) }
 
-    // Only today (Malaysia time) or later, and only the service's available days
     val datePickerState = rememberDatePickerState(
         initialSelectedDateMillis = MalaysiaTime.utcMillisOfDate(selectedDate),
         selectableDates = remember(service.availableDays) {
@@ -74,7 +67,6 @@ fun BookServiceDialog(
         }
     )
 
-    // Reload the slots when the date changes, and after a failed save (the slot may have just filled up)
     LaunchedEffect(selectedDate, reloadKey) {
         isLoadingSlots = true
         slotsError = null
@@ -305,7 +297,6 @@ fun BookServiceDialog(
     }
 }
 
-/** FR 8.2 - booking confirmation with its reference number */
 @Composable
 fun BookingConfirmationDialog(appointment: UserServiceAppointment, onDismiss: () -> Unit) {
     AlertDialog(

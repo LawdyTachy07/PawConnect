@@ -44,7 +44,7 @@ fun UserServiceCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Category Icon
+
                 Box(
                     modifier = Modifier
                         .size(54.dp)
@@ -110,7 +110,6 @@ fun UserServiceCard(
 
                 Spacer(modifier = Modifier.width(6.dp))
 
-                // Price Tag
                 Text(
                     text = "RM %.2f".format(service.fee),
                     fontSize = 16.sp,
@@ -130,7 +129,6 @@ fun UserServiceCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Duration & Schedule badges
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

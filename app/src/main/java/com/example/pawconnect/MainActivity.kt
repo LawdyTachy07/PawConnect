@@ -39,12 +39,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-// Import User Screens
 import com.example.pawconnect.user.adopt.ui.UserAdoptScreen
 import com.example.pawconnect.user.product.ui.UserShopRoute
 import com.example.pawconnect.user.book.ui.UserBookScreen
 
-// Import Business Screens
 import com.example.pawconnect.business.overview.ui.BusinessOverviewRoute
 import com.example.pawconnect.business.listings.ui.BusinessListingsHubScreen
 import com.example.pawconnect.business.order.ui.BusinessOrdersRoute
@@ -58,7 +56,6 @@ class MainActivity : ComponentActivity() {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1001)
         }
 
-        // Lifecycle-aware OS-level background notification & deadline auto-expiry polling loop
         lifecycleScope.launch {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 val adoptionRepo = AdoptionRepository()
@@ -72,7 +69,6 @@ class MainActivity : ComponentActivity() {
                             val appDtos = adoptionRepo.fetchMyApplications()
                             val petDtos = petRepo.fetchAvailablePets()
 
-                            // Auto-expiry check for approved applications past their deadline
                             val now = System.currentTimeMillis()
                             for (dto in appDtos) {
                                 if (dto.applicationStatus == "Approved") {
@@ -99,7 +95,6 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
-                            // Fetch updated applications after auto-expiry checks
                             val refreshedAppDtos = adoptionRepo.fetchMyApplications()
                             val seenKeys = NotificationPrefs.getSeenBannerKeys(this@MainActivity)
 
@@ -140,8 +135,6 @@ class MainActivity : ComponentActivity() {
                 val authState by authViewModel.uiState.collectAsState()
                 var registerRole by rememberSaveable { mutableStateOf<String?>(null) }
 
-                // One set of ViewModels per logged-in account (#2): when the account changes or
-                // logs out, the old account's ViewModels (cart, bookings, applications...) are cleared.
                 val sessionScope: SessionScopeViewModel = viewModel()
 
                 val currentUser = authState.currentUser
@@ -176,17 +169,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/**
- * Keeps the ViewModels of the screens after login in a store that belongs to ONE account (#2).
- * Without it every screen's ViewModel lived as long as the Activity, so after logging out and in
- * as someone else the new account still saw the previous account's data until a refresh.
- * Lives in the Activity's ViewModelStore itself, so the store survives screen rotation.
- */
 class SessionScopeViewModel : ViewModel() {
     private var accountId: String? = null
     private var store: ViewModelStore? = null
 
-    /** The ViewModel owner for this account; a different account gets a fresh, empty store. */
     fun ownerFor(id: String): ViewModelStoreOwner {
         val current = store
         val activeStore = if (current != null && accountId == id) current else {
@@ -198,7 +184,6 @@ class SessionScopeViewModel : ViewModel() {
         }
     }
 
-    /** Logout: clears every ViewModel of the account that just left. */
     fun clearSession() {
         store?.clear()
         store = null
@@ -213,18 +198,15 @@ fun PawConnectMainShell(
     currentUser: UserProfile,
     authViewModel: AuthViewModel
 ) {
-    // Automatically set mode based on authenticated user's role ("business" vs "user")
+
     val isBusinessRole = currentUser.role == "business"
 
-    // Track currently selected bottom tab index (0 to 3) preserved across rotation
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
 
-    val userProductViewModel: UserProductViewModel = viewModel() // Module 5: shop + cart (kept when switching tabs)
+    val userProductViewModel: UserProductViewModel = viewModel()
 
-    // True while a full-screen Add / Edit form is open: hides the top bar and bottom bar
     var hideAppChrome by rememberSaveable { mutableStateOf(false) }
 
-    // Compute initials from user's full name or organization name
     val initials = remember(currentUser.fullName, currentUser.organizationName) {
         val sourceName = if (isBusinessRole && !currentUser.organizationName.isNullOrBlank()) {
             currentUser.organizationName
@@ -275,7 +257,7 @@ fun PawConnectMainShell(
                 .consumeWindowInsets(innerPadding)
         ) {
             if (isBusinessRole) {
-                // BUSINESS SCREENS
+
                 when (selectedTabIndex) {
                     0 -> BusinessOverviewRoute(
                         onOpenListings = { selectedTabIndex = 1 },
@@ -292,7 +274,7 @@ fun PawConnectMainShell(
                     )
                 }
             } else {
-                // USER SCREENS
+
                 when (selectedTabIndex) {
                     0 -> UserAdoptScreen(currentUserName = currentUser.fullName)
                     1 -> UserShopRoute(

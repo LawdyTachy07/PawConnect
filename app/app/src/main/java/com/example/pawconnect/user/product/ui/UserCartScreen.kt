@@ -18,9 +18,6 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.pawconnect.user.product.data.UserShopUiState
 
-/**
- * SCREEN: the cart. Uses the same state as the shop (the cart lives in UserProductViewModel).
- */
 @Composable
 fun UserCartScreen(
     state: UserShopUiState,
@@ -29,7 +26,7 @@ fun UserCartScreen(
     onBackClick: () -> Unit,
     onProceedToCheckout: () -> Unit
 ) {
-    // Only the products that are currently in the cart, and their total
+
     val cartProducts = state.cartProducts
     val subtotal = state.cartSubtotal
 
@@ -40,7 +37,6 @@ fun UserCartScreen(
             .padding(16.dp)
     ) {
 
-        // Back button and heading
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -67,7 +63,6 @@ fun UserCartScreen(
 
         if (cartProducts.isEmpty()) {
 
-            // Empty cart
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp)
@@ -109,7 +104,6 @@ fun UserCartScreen(
 
         } else {
 
-            // Cart product list
             cartProducts.forEach { product ->
 
                 val quantity = state.quantityInCart(product.id)
@@ -128,7 +122,6 @@ fun UserCartScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
 
-                        // Product image
                         if (!product.imageUrl.isNullOrBlank()) {
                             AsyncImage(
                                 model = product.imageUrl,
@@ -145,7 +138,6 @@ fun UserCartScreen(
 
                         Spacer(modifier = Modifier.width(12.dp))
 
-                        // Product information
                         Column(
                             modifier = Modifier.weight(1f)
                         ) {
@@ -172,7 +164,6 @@ fun UserCartScreen(
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            // Quantity controls
                             Row(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -199,7 +190,7 @@ fun UserCartScreen(
                                     onClick = {
                                         onEvent(UserShopUiEvent.OnAddToCart(product.id))
                                     },
-                                    // cannot add more than the stock the business has
+
                                     enabled = quantity < product.stockQuantity,
                                     modifier = Modifier.size(32.dp)
                                 ) {
@@ -216,7 +207,6 @@ fun UserCartScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Order summary
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp)
@@ -243,7 +233,6 @@ fun UserCartScreen(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // FR 6.2: delivery fee
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween

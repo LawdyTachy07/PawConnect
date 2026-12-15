@@ -4,19 +4,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/**
- * Helper object to encode and decode adoption reason strings formatted with structured shelter decision notes,
- * pickup deadlines, and physical handover status markers.
- */
 object AdoptionNoteHelper {
     private const val TAG_SHELTER_NOTE = "\n[SHELTER_NOTE]: "
     private const val TAG_DEADLINE_1 = "\n[PICKUP_DEADLINE]: "
     private const val TAG_DEADLINE_2 = "\n[PICKUP_ADDRESS_DEADLINE]: "
     private const val TAG_HANDOVER = "\n[HANDOVER_COMPLETED]"
 
-    /**
-     * Extracts the user's original applicant message prior to any structured metadata tags.
-     */
     fun extractApplicantMessage(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
         var result = raw
@@ -27,9 +20,6 @@ object AdoptionNoteHelper {
         return result.trim()
     }
 
-    /**
-     * Extracts the shelter decision reason following the [SHELTER_NOTE] tag, or returns null if not present.
-     */
     fun extractShelterNote(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
         val index = raw.indexOf(TAG_SHELTER_NOTE)
@@ -42,9 +32,6 @@ object AdoptionNoteHelper {
         return null
     }
 
-    /**
-     * Extracts the pickup deadline timestamp in milliseconds if present, or returns null.
-     */
     fun extractPickupDeadlineMillis(raw: String?): Long? {
         if (raw.isNullOrBlank()) return null
         var index = raw.indexOf(TAG_DEADLINE_1)
@@ -62,17 +49,11 @@ object AdoptionNoteHelper {
         return null
     }
 
-    /**
-     * Returns true if the physical handover has been confirmed and tagged with [HANDOVER_COMPLETED].
-     */
     fun extractIsHandoverCompleted(raw: String?): Boolean {
         if (raw.isNullOrBlank()) return false
         return raw.contains(TAG_HANDOVER)
     }
 
-    /**
-     * Encodes applicant message and structured metadata into a single string for cloud persistence.
-     */
     fun encode(
         applicantMessage: String,
         shelterNote: String? = null,
@@ -92,9 +73,6 @@ object AdoptionNoteHelper {
         return sb.toString()
     }
 
-    /**
-     * Formats a deadline timestamp into "dd MMM yyyy, hh:mm a" string (e.g., "10 Dec 2026, 05:50 PM").
-     */
     fun formatDeadline(deadlineMillis: Long?): String? {
         if (deadlineMillis == null) return null
         val sdf = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH)

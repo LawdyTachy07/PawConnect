@@ -6,17 +6,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/**
- * PawConnect Typography
- *
- * Font Family: Android Sans Serif
- *
- * Design style:
- * Clean, friendly, modern and readable.
- */
 val PawConnectTypography = Typography(
 
-    // Large page headings
     headlineLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
@@ -38,7 +29,6 @@ val PawConnectTypography = Typography(
         lineHeight = 32.sp
     ),
 
-    // Section titles
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
@@ -60,7 +50,6 @@ val PawConnectTypography = Typography(
         lineHeight = 22.sp
     ),
 
-    // Normal descriptions and content
     bodyLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
@@ -82,7 +71,6 @@ val PawConnectTypography = Typography(
         lineHeight = 18.sp
     ),
 
-    // Buttons and labels
     labelLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,

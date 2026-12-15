@@ -53,7 +53,6 @@ fun PetServiceBusinessRoute(
     )
 }
 
-/** A status change that needs a second tap to confirm */
 private data class PendingStatusChange(val appointment: UserServiceAppointment, val status: ServiceAppointmentStatus)
 
 @Composable
@@ -62,7 +61,7 @@ fun PetServiceBusinessScreen(
     onEvent: (PetServiceUiEvent) -> Unit,
     onEditorOpenChange: (Boolean) -> Unit = {}
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Services, 1 = Bookings
+    var selectedTab by remember { mutableIntStateOf(0) }
     var showPastBookings by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -184,7 +183,7 @@ fun PetServiceBusinessScreen(
                     }
                 }
             } else {
-                // FR 8.4 - upcoming and past bookings
+
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = !showPastBookings,
@@ -223,7 +222,6 @@ fun PetServiceBusinessScreen(
         }
     }
 
-    // FR 7.5
     servicePendingDelete?.let { service ->
         AlertDialog(
             onDismissRequest = { servicePendingDelete = null },
@@ -248,7 +246,6 @@ fun PetServiceBusinessScreen(
         )
     }
 
-    // FR 8.3 / 8.6 / 8.7 - Reject, Cancel and No-Show need a second tap
     statusChangeToConfirm?.let { change ->
         val (title, body) = when (change.status) {
             ServiceAppointmentStatus.REJECTED -> "Reject booking?" to "Reject booking #${change.appointment.appointmentId}? The customer will be notified."
@@ -272,7 +269,6 @@ fun PetServiceBusinessScreen(
         )
     }
 
-    // FR 7.4 - bookings that no longer fit the edited schedule
     if (state.bookingsOutsideSchedule.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { onEvent(PetServiceUiEvent.OnKeepBookingsOutsideSchedule) },
@@ -403,7 +399,7 @@ private fun BusinessAppointmentCard(
                     add(ServiceAppointmentStatus.CONFIRMED)
                     add(ServiceAppointmentStatus.REJECTED)
                 }
-                if (appointment.canCancel(nowKey)) add(ServiceAppointmentStatus.CANCELLED) // FR 8.6
+                if (appointment.canCancel(nowKey)) add(ServiceAppointmentStatus.CANCELLED)
                 if (appointment.canMarkCompleted(nowKey)) add(ServiceAppointmentStatus.COMPLETED)
                 if (appointment.canMarkNoShow(nowKey)) add(ServiceAppointmentStatus.NO_SHOW)
             }
@@ -438,7 +434,7 @@ private fun BusinessAppointmentCard(
                     }
                 }
             } else if (appointment.status == ServiceAppointmentStatus.PENDING) {
-                // FR 8.9 - the database cancels it automatically
+
                 Text("Not confirmed before its start time - it is being cancelled automatically.", fontSize = 11.sp, color = Color.Gray)
             }
         }

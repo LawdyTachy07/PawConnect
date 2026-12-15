@@ -4,17 +4,8 @@ import com.example.pawconnect.user.adopt.data.AdopterProfile
 import com.example.pawconnect.user.adopt.data.Pet
 import kotlin.math.roundToInt
 
-/**
- * Calculates lifestyle compatibility match score between an adopter profile and a pet.
- */
 object LifestyleCompatibilityMatcher {
 
-    /**
-     * Returns a score from 0 to 100 based on:
-     * - 40% Housing space fit
-     * - 40% Daily free hours vs pet activity level fit
-     * - 20% Prior pet experience
-     */
     fun calculateMatchScore(adopter: AdopterProfile, pet: Pet): Int {
         val housingScore = calculateHousingScore(adopter.housingType, pet.idealSpace)
         val activityScore = calculateActivityScore(adopter.dailyFreeHours, pet.activityLevel)
