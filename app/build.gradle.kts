@@ -11,7 +11,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.mini_project"
+        applicationId = "com.example.pawconnect"
         minSdk = 24
         targetSdk = 37
         versionCode = 1

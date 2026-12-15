@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Mini_Project"
+rootProject.name = "PawConnect"
 include(":app")
